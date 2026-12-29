@@ -15,6 +15,9 @@ export const openByShortcut = (): HoverState => ({ open: true, since: null, ente
 /** Fechar com o mouse no canto não pode reabrir logo em seguida. */
 export const closeByUser = (): HoverState => ({ open: false, since: null, entered: true })
 
+/** Depois de ir para outro programa, vale a regra normal de fechar. */
+export const focusLost = (s: HoverState): HoverState => (s.open ? { ...s, entered: true } : s)
+
 export function step(s: HoverState, i: HoverInput): HoverState {
   if (!s.open) {
     if (!i.overBadge) return closed

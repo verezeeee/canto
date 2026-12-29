@@ -11,6 +11,8 @@ const SAVE_FAILED = 'Não consegui salvar. Vou tentar de novo na próxima mudan�
 const recovered = (date: string) =>
   `O arquivo de notas estava danificado. Abri a cópia de ${date} e guardei o original na pasta do Canto.`
 
+const missing = (date: string) => `O arquivo de notas sumiu. Abri a cópia de ${date}.`
+
 const hasCode = (e: unknown, ...codes: string[]) => codes.includes((e as NodeJS.ErrnoException)?.code ?? '')
 
 /** Antivírus e indexador do Windows seguram o arquivo por instantes. */
@@ -84,30 +86,43 @@ export function createStore(dir: string, today: () => string = localDay) {
   }
 
   async function write(notes: Notes): Promise<void> {
-    await writeFile(tmp, JSON.stringify(notes))
+    await writeFile(tmp, JSON.stringify(notes), { flush: true })
     await retry(() => rename(tmp, main))
   }
 
+  async function fromCopy(): Promise<{ notes: Notes; date: string } | null> {
+    for (const name of await listCopies()) {
+      const notes = parse(await retry(() => readFile(join(copies, name), 'utf8')).catch(() => ''))
+      if (!notes) continue
+      await retry(() => copyFile(join(copies, name), main))
+      const [, month, day] = COPY.exec(name)!
+      return { notes, date: `${day}/${month}` }
+    }
+    return null
+  }
+
+  async function read(): Promise<LoadResult> {
+    const body = await readMain()
+    const notes = body === null ? null : parse(body)
+    if (notes) return { notes, warning: null }
+    if (body !== null) await retry(() => rename(main, join(dir, `notas.corrompido-${Date.now()}.json`)))
+    const copy = await fromCopy()
+    if (copy) return { notes: copy.notes, warning: body === null ? missing(copy.date) : recovered(copy.date) }
+    return { notes: emptyNotes(), warning: body === null ? null : NO_COPY }
+  }
+
+  /** Leituras e gravações em fila: nunca se cruzam. */
+  function enqueue<T>(job: () => Promise<T>): Promise<T> {
+    const result = queue.then(job)
+    queue = result.catch(() => {})
+    return result
+  }
+
   return {
-    async load(): Promise<LoadResult> {
-      const body = await readMain()
-      if (body === null) return { notes: emptyNotes(), warning: null }
-      const notes = parse(body)
-      if (notes) return { notes, warning: null }
-
-      await retry(() => rename(main, join(dir, `notas.corrompido-${Date.now()}.json`)))
-      for (const name of await listCopies()) {
-        const copy = parse(await readFile(join(copies, name), 'utf8').catch(() => ''))
-        if (!copy) continue
-        await copyFile(join(copies, name), main)
-        const [, month, day] = COPY.exec(name)!
-        return { notes: copy, warning: recovered(`${day}/${month}`) }
-      }
-      return { notes: emptyNotes(), warning: NO_COPY }
-    },
-
-    save(notes: Notes): Promise<SaveResult> {
-      const job = queue.then(async (): Promise<SaveResult> => {
+    load: (): Promise<LoadResult> => enqueue(read),
+    idle: (): Promise<unknown> => queue,
+    save: (notes: Notes): Promise<SaveResult> =>
+      enqueue(async (): Promise<SaveResult> => {
         try {
           await mkdir(dir, { recursive: true })
           await dailyCopy().catch(() => {}) // sem cópia do dia, ainda vale gravar
@@ -117,8 +132,5 @@ export function createStore(dir: string, today: () => string = localDay) {
           return { ok: false, warning: SAVE_FAILED }
         }
       })
-      queue = job
-      return job
-    }
   }
 }

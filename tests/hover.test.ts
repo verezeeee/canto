@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { closeByUser, closed, isHeld, openByShortcut, step, type HoverInput, type HoverState } from '../src/main/hover'
+import { closeByUser, closed, focusLost, isHeld, openByShortcut, step, type HoverInput, type HoverState } from '../src/main/hover'
 
 const at = (now: number, o: Partial<HoverInput> = {}): HoverInput => ({
   now, overBadge: false, overPanel: false, hold: false, ...o
@@ -47,4 +47,10 @@ test('fechado pelo usuário só reabre depois de o mouse sair do canto', () => {
   const s = run(closeByUser(), at(0, B), at(5000, B))
   expect(s.open).toBe(false)
   expect(run(s, at(5050), at(5100, B), at(5300, B)).open).toBe(true)
+})
+test('aberto por atalho volta a poder fechar quando perde o foco', () => {
+  const s = focusLost(run(openByShortcut(), at(0)))
+  expect(run(s, at(100), at(499)).open).toBe(true)
+  expect(run(s, at(100), at(500)).open).toBe(false)
+  expect(focusLost(closed)).toEqual(closed)
 })

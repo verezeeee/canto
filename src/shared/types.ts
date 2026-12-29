@@ -26,5 +26,5 @@ export type CantoApi = {
   onCount(cb: (n: number) => void): void
   onOpen(cb: (focusInput: boolean) => void): void
   onClosing(cb: () => void): void
-  onFlush(cb: () => Promise<void>): void
+  onFlush(cb: () => Promise<boolean>): void
 }

@@ -1,11 +1,11 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, protocol, screen, session, Tray } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, protocol, screen, session, Tray } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { openCount } from '../shared/reminders'
 import type { Activity, Notes } from '../shared/types'
 import { badgeBounds, contains, panelBounds } from './bounds'
-import { closeByUser, closed, isHeld, openByShortcut, step, type HoverState } from './hover'
+import { closeByUser, closed, focusLost, isHeld, openByShortcut, step, type HoverState } from './hover'
 import { isAllowed, resolveAsset } from './protocol'
 import { createStore } from './store'
 
@@ -43,6 +43,7 @@ let activity: Activity = { pinned: false, dragging: false, editing: false }
 let hiding: ReturnType<typeof setTimeout> | undefined
 let count = 0
 let quitting = false
+let focusOnLoad = false
 
 const configFile = () => join(app.getPath('userData'), 'config.json')
 
@@ -102,6 +103,7 @@ function place(): void {
 function openPanel(focus: boolean): void {
   if (!panel) return
   if (focus) state = openByShortcut()
+  focusOnLoad = focus
   clearTimeout(hiding)
   hiding = undefined
   if (focus) {
@@ -120,9 +122,16 @@ function closePanel(next: HoverState): void {
   panel.webContents.send('closing')
   hiding = setTimeout(() => {
     hiding = undefined
-    badge.showInactive()
-    panel.blur()
+    // blur() ativa a próxima janela da pilha. Fora do "sempre no topo", ela é o programa anterior,
+    // e não a barra de tarefas.
+    const returnFocus = panel.isFocused()
+    if (returnFocus) {
+      panel.setAlwaysOnTop(false)
+      panel.blur()
+    }
     panel.hide()
+    if (returnFocus) panel.setAlwaysOnTop(true, 'screen-saver')
+    badge.showInactive()
   }, FOLD_MS)
 }
 
@@ -174,18 +183,34 @@ function buildTray(shortcutOk: boolean): void {
   )
 }
 
-function flushPanel(): Promise<void> {
+/** Falso: a última mudança não foi gravada. */
+function flushPanel(): Promise<boolean> {
   return new Promise(resolve => {
-    const limit = setTimeout(resolve, FLUSH_LIMIT_MS)
-    ipcMain.once('flushed', () => {
+    const limit = setTimeout(() => resolve(true), FLUSH_LIMIT_MS)
+    ipcMain.once('flushed', (_e, ok: boolean) => {
       clearTimeout(limit)
-      resolve()
+      resolve(ok)
     })
     panel.webContents.send('flush')
   })
 }
 
+function confirmLoss(): boolean {
+  const choice = dialog.showMessageBoxSync({
+    type: 'warning',
+    title: 'Canto',
+    message: 'Não consegui salvar a última mudança.',
+    detail: 'Se sair agora, ela se perde.',
+    buttons: ['Voltar', 'Sair sem salvar'],
+    defaultId: 0,
+    cancelId: 0
+  })
+  return choice === 1
+}
+
 function start(): void {
+  // O menu padrão do Electron traz Ctrl+R, que recarregaria a página e perderia o rascunho.
+  Menu.setApplicationMenu(null)
   const store = createStore(app.getPath('userData'))
   const root = join(__dirname, '../renderer')
 
@@ -208,6 +233,8 @@ function start(): void {
   ipcMain.handle('load', async () => {
     const result = await store.load()
     setCount(result.notes)
+    // A página pode ter carregado depois de o painel abrir.
+    if (state.open) panel.webContents.send('open', focusOnLoad)
     return result
   })
   ipcMain.handle('save', (_e, notes: Notes) => {
@@ -230,11 +257,18 @@ function start(): void {
   buildTray(globalShortcut.register(SHORTCUT, () => openPanel(true)))
   const poll = setInterval(tick, POLL_MS)
 
+  panel.on('blur', () => (state = focusLost(state)))
   panel.on('query-session-end', () => panel.webContents.send('flush'))
+  let leaving = false
   app.on('before-quit', e => {
     if (quitting) return
     e.preventDefault()
-    void flushPanel().then(() => {
+    if (leaving) return
+    leaving = true
+    void flushPanel().then(async ok => {
+      await store.idle()
+      leaving = false
+      if (!ok && !confirmLoss()) return
       // Janelas serão destruídas: nada mais pode tocar nelas.
       quitting = true
       clearInterval(poll)

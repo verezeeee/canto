@@ -19,8 +19,17 @@ function Panel() {
   const [draft, setDraft] = useState(false)
   const [drawing, setDrawing] = useState<Pick<Activity, 'dragging' | 'editing'>>({ dragging: false, editing: false })
   const input = useRef<HTMLInputElement>(null)
+  const wantsFocus = useRef(false)
   const latest = useRef<Notes | null>(null)
   const [saver] = useState(() => createSaver(window.canto.save, setSaveWarning))
+
+  // O pedido de foco pode chegar antes de as notas aparecerem.
+  const focusField = () => {
+    if (!wantsFocus.current || !input.current) return
+    wantsFocus.current = false
+    input.current.focus()
+  }
+  useEffect(focusField, [notes])
 
   useEffect(() => {
     window.canto.load().then(
@@ -33,7 +42,8 @@ function Panel() {
     )
     window.canto.onOpen(focusInput => {
       setOpen(true)
-      if (focusInput) input.current?.focus()
+      wantsFocus.current = focusInput
+      focusField()
     })
     window.canto.onClosing(() => {
       setOpen(false)

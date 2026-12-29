@@ -105,3 +105,16 @@ test('gravações concorrentes: fica a última', async () => {
   await Promise.all(Array.from({ length: 20 }, (_, i) => s.save(notes(`n${i}`))))
   expect((await store().load()).notes).toEqual(notes('n19'))
 })
+test('arquivo sumido com cópia recupera em vez de abrir vazio', async () => {
+  await putCopy('2026-12-28', JSON.stringify(notes('salvo')))
+  expect(await store().load()).toEqual({
+    notes: notes('salvo'), warning: 'O arquivo de notas sumiu. Abri a cópia de 28/12.'
+  })
+  expect(await store().load()).toEqual({ notes: notes('salvo'), warning: null })
+})
+test('load espera gravações em curso', async () => {
+  const s = store()
+  void s.save(notes('a'))
+  void s.save(notes('b'))
+  expect((await s.load()).notes).toEqual(notes('b'))
+})

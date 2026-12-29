@@ -49,3 +49,41 @@ test('mudança durante a gravação não se perde', async () => {
   await vi.advanceTimersByTimeAsync(500)
   expect(save.mock.calls.at(-1)).toEqual([notes('b')])
 })
+
+const deferred = () => {
+  const calls: { text: string; done(r: SaveResult): void }[] = []
+  const save = (n: Notes) => new Promise<SaveResult>(done => calls.push({ text: n.reminders[0].text, done }))
+  return { calls, saver: createSaver(save, () => {}) }
+}
+const tick = () => vi.advanceTimersByTimeAsync(0)
+const bad: SaveResult = { ok: false, warning: 'x' }
+
+test('flush espera a gravação em curso', async () => {
+  const { calls, saver } = deferred()
+  saver.change(notes('a'))
+  void saver.flush()
+  let finished = false
+  const second = saver.flush().then(ok => ((finished = true), ok))
+  await tick()
+  expect(finished).toBe(false)
+  calls[0].done({ ok: true })
+  expect(await second).toBe(true)
+})
+test('versão antiga que falhou nunca passa por cima da nova', async () => {
+  const { calls, saver } = deferred()
+  saver.change(notes('a'))
+  void saver.flush()
+  saver.change(notes('b'))
+  const last = saver.flush()
+  calls[0].done(bad)
+  await tick()
+  calls[1].done({ ok: true })
+  expect(await last).toBe(true)
+  await saver.flush()
+  expect(calls.map(c => c.text)).toEqual(['a', 'b'])
+})
+test('flush informa quando a última versão não foi gravada', async () => {
+  const { saver } = setup(bad)
+  saver.change(notes('a'))
+  expect(await saver.flush()).toBe(false)
+})

@@ -9,6 +9,20 @@ import { toScene, TOOLS, type ToolType } from './scene'
 const GRID = 20
 const INK = '#1D2B4A'
 
+// Também desliga os atalhos correspondentes: abrir, salvar, limpar tudo, trocar tema.
+const UI: ExcalidrawProps['UIOptions'] = {
+  tools: { image: false },
+  canvasActions: {
+    changeViewBackgroundColor: false,
+    clearCanvas: false,
+    export: false,
+    loadScene: false,
+    saveToActiveFile: false,
+    toggleTheme: false,
+    saveAsImage: false
+  }
+}
+
 type Props = {
   initial: Scene
   onChange(scene: Scene): void
@@ -78,6 +92,17 @@ function BoardView({ initial, onChange, onActivity, children }: Props) {
     if (!idle) e.preventDefault()
   }
 
+  // Busca e ajuda abririam telas da interface que escondemos.
+  const onKeyDownCapture = (e: KeyboardEvent) => {
+    onEscape(e)
+    const typing = e.target instanceof HTMLTextAreaElement
+    const search = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f'
+    if (search || (e.key === '?' && !typing)) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  }
+
   const pick = (type: ToolType) => {
     api?.setActiveTool({ type })
     document.querySelector<HTMLElement>('.excalidraw-container')?.focus()
@@ -107,7 +132,15 @@ function BoardView({ initial, onChange, onActivity, children }: Props) {
         ))}
         {children}
       </div>
-      <div className="canvas" style={grid} onKeyDownCapture={onEscape}>
+      <div
+        className="canvas"
+        style={grid}
+        onKeyDownCapture={onKeyDownCapture}
+        onContextMenuCapture={e => {
+          e.preventDefault()
+          e.stopPropagation()
+        }}
+      >
         <Excalidraw
           excalidrawAPI={setApi}
           initialData={data}
@@ -115,7 +148,10 @@ function BoardView({ initial, onChange, onActivity, children }: Props) {
           langCode="pt-BR"
           theme="light"
           handleKeyboardGlobally={false}
-          UIOptions={{ tools: { image: false } }}
+          viewModeEnabled={false}
+          zenModeEnabled={false}
+          gridModeEnabled={false}
+          UIOptions={UI}
         />
       </div>
     </section>

@@ -9,7 +9,7 @@ const api: CantoApi = {
   onCount: cb => void ipcRenderer.on('count', (_e, n: number) => cb(n)),
   onOpen: cb => void ipcRenderer.on('open', (_e, focusInput: boolean) => cb(focusInput)),
   onClosing: cb => void ipcRenderer.on('closing', () => cb()),
-  onFlush: cb => void ipcRenderer.on('flush', () => void cb().finally(() => ipcRenderer.send('flushed')))
+  onFlush: cb => void ipcRenderer.on('flush', () => void cb().then(ok => ipcRenderer.send('flushed', ok)))
 }
 
 contextBridge.exposeInMainWorld('canto', api)
