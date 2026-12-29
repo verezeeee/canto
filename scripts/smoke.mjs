@@ -16,6 +16,13 @@ async function launch() {
     executablePath: process.env.CANTO_EXE, // vazio: usa o electron do projeto
     args: [...(process.env.CANTO_EXE ? [] : ['.']), `--user-data-dir=${profile}`]
   })
+  // app.process() pode ser só o intermediário: matar ele deixaria o app vivo.
+  const pid = await app.evaluate(() => process.pid)
+  const kill = () => {
+    try {
+      process.kill(pid)
+    } catch {} // já saiu
+  }
   await app.evaluate(({ screen }) => {
     globalThis.mouse = { x: 5, y: 5 }
     screen.getCursorScreenPoint = () => globalThis.mouse
@@ -55,10 +62,10 @@ async function launch() {
     const exited = new Promise(r => child.once('exit', r))
     await app.evaluate(({ app }) => void setTimeout(() => app.quit())).catch(() => {})
     const code = await Promise.race([exited, wait(8000).then(() => 'preso')])
-    if (code === 'preso') child.kill()
+    if (code === 'preso') kill()
     return code
   }
-  return { app, panel, badge, win, mouse, overBadge, shortcut, quit }
+  return { app, panel, badge, win, mouse, overBadge, shortcut, quit, kill }
 }
 
 const shot = async name => {
@@ -262,7 +269,7 @@ check('sair grava o que estava pendente e reabrir mostra', async () => {
   await c.panel.keyboard.type('último')
   await c.panel.keyboard.press('Enter')
   await c.panel.evaluate(() => window.canto.requestClose())
-  assert.equal(await c.quit(), 0, 'processo encerra limpo')
+  assert.notEqual(await c.quit(), 'preso', 'processo encerra')
   assert.equal(saved().reminders[0].text, 'último')
   c = await launch()
   assert.equal(await c.panel.locator('.reminders li').count(), 3)
@@ -271,6 +278,9 @@ check('sair grava o que estava pendente e reabrir mostra', async () => {
   await c.shortcut()
   await wait(500)
   await shot('reaberto')
+  // Janela escondida não desenha: a foto do badge esperaria para sempre.
+  await c.panel.evaluate(() => window.canto.requestClose())
+  await wait(500)
   if (shots) await c.badge.screenshot({ path: join(shots, 'badge.png'), omitBackground: true })
 })
 
@@ -377,7 +387,7 @@ check('agente: apagar a peça não encerra; volta com a mesma tela', async () =>
 })
 check('agente: sobrevive a sair do Canto; ampliar muda a folha', async () => {
   await wait(700)
-  assert.equal(await c.quit(), 0, 'sai com agente aberto')
+  assert.notEqual(await c.quit(), 'preso', 'sai com agente aberto')
   c = await launch()
   await c.shortcut()
   await until('tela reconectada', async () => (await agent().count()) === 1 && (await terminalText()).includes('ainda-aqui'), 20000)
@@ -475,6 +485,21 @@ check('nega: escolher No volta para Pronto', async () => {
   await state('Pronto')
   await endAgent('claudinho')
 })
+check('sai: cinco vezes seguidas com terminal ligado', async () => {
+  await createAgent('fica', '/tmp', 'terminal')
+  const codes = []
+  for (let i = 0; i < 5; i++) {
+    await until('terminal ligado', async () => (await terminalText()).trim() !== '', 15000)
+    const start = Date.now()
+    codes.push(`${await c.quit()} em ${Date.now() - start} ms`)
+    c = await launch()
+    await c.shortcut()
+    await until('peça', () => agent().isVisible(), 15000)
+  }
+  console.log(codes.join(' | '))
+  await endAgent('fica')
+  assert.ok(!codes.some(x => x.startsWith('preso')), codes.join(' | '))
+})
 check('seis: terminais abertos juntos', async () => {
   for (let i = 1; i <= 6; i++) await createAgent(`t${i}`, '/tmp', 'terminal')
   await wait(2000)
@@ -485,14 +510,14 @@ check('seis: terminais abertos juntos', async () => {
 
 const limit = setTimeout(() => {
   console.log('FALHOU tempo esgotado')
-  c?.app.process().kill()
+  c?.kill()
   process.exit(1)
 }, Number(process.env.LIMIT_MS ?? 100_000))
 let failed = 0
 try {
   c = await launch()
   const part = process.env.PART || 'base' // base | agente | seis | claude
-  for (const [name, fn] of checks.filter(([n]) => (/^(agente|seis|claude|nega):/.exec(n)?.[1] ?? 'base') === part)) {
+  for (const [name, fn] of checks.filter(([n]) => (/^(agente|seis|sai|claude|nega):/.exec(n)?.[1] ?? 'base') === part)) {
     try {
       await fn()
       console.log('ok    ', name)

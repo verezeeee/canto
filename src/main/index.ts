@@ -306,8 +306,9 @@ function start(): void {
       panel.hide()
       agents?.stop()
       tray.destroy()
-      // Tudo já foi gravado. As sessões seguem no WSL; quit() esperaria as threads do terminal, que podem não terminar.
-      app.exit(0)
+      // Tudo já foi gravado, e as sessões seguem no WSL. app.exit() trava no desmonte nativo do terminal
+      // enquanto o vigia do WSL vive; no Windows, kill encerra o processo na hora.
+      process.kill(process.pid)
     })
   })
   app.on('will-quit', () => globalShortcut.unregisterAll())

@@ -107,9 +107,14 @@ export function createSessions(userData: string, scripts: string, on: Handlers) 
 
     /** Verdadeiro só quando a sessão comprovadamente não existe mais. */
     async end(id: string): Promise<boolean> {
-      await wsl('tmux', '-L', SOCKET, 'kill-session', '-t', `=${id}`)
-      const ids = await alive()
-      return ids !== null && !ids.has(id)
+      // Uma ligação em andamento (`new-session -A`) pode recriar a sessão logo depois: tenta de novo.
+      for (let i = 0; i < 3; i++) {
+        await wsl('tmux', '-L', SOCKET, 'kill-session', '-t', `=${id}`)
+        await new Promise(r => setTimeout(r, 300))
+        const ids = await alive()
+        if (ids && !ids.has(id)) return true
+      }
+      return false
     }
   }
 }

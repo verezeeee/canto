@@ -120,7 +120,7 @@ entrada e saída padrão, sem porta. Texto de nota não passa por linha de coman
 
 ## Dados
 
-- `notas.json` ganha `terminais`: id, nome, pasta, tipo e estado "no quadro" ou não. Campo opcional, versão
+- `notas.json` ganha `agents`: id, nome, pasta, tipo e estado "no quadro" ou não. Campo opcional, versão
   continua 1; notas da 0.2.0 abrem sem conversão. Conteúdo do terminal nunca é gravado pelo Canto.
 - Geometria fica no retângulo do Excalidraw, que guarda o id do terminal.
 
