@@ -1,6 +1,6 @@
 # Canto: agentes dentro do quadro
 
-Status: em conferência. Tamanho: projeto. Parte de `2026-12-29-canto-design.md` (app já construído, 0.2.0).
+Status: aguardando aprovação. Tamanho: projeto. Parte de `2026-12-29-canto-design.md` (app já construído, 0.2.0).
 "(proposta)" marca decisão do Claude, não pedido do usuário.
 
 ## Intenção
@@ -27,7 +27,8 @@ terminou e quem espera resposta, e responder ali mesmo. Referência: Maestri.
 - Windows 11 + WSL2 (Ubuntu). `claude` 2.1.358 e `tmux` 3.4 instalados no WSL; `claude` não existe no Windows.
 - Continua sem porta de rede, sem banco, sem nuvem. O que o agente lê das notas vai para o modelo que ele usa.
 - O EDR registra a linha de comando de todo processo: nenhum conteúdo de nota nem segredo vai em argumento.
-- App sem assinatura abrindo shell: falar com a TI **antes de instalar** esta versão. Se o EDR bloquear,
+- App sem assinatura abrindo shell: falar com a TI antes de instalar esta versão. **Em aberto:** o primeiro
+  teste já roda isso na máquina monitorada; proposta: falar com a TI antes dele. Se o EDR bloquear,
   parar e avisar; nunca contornar.
 - Nunca editar `~/.claude` nem arquivos dos repositórios. Nunca iniciar o Claude com permissões ignoradas.
 
@@ -54,6 +55,7 @@ terminou e quem espera resposta, e responder ali mesmo. Referência: Maestri.
 - Cada terminal tem um retângulo do Excalidraw por trás; o terminal é desenhado por cima, seguindo posição e
   tamanho dele. Mover, redimensionar, desfazer e prender setas saem prontos do Excalidraw.
 - Arrastar pelo título move. Clicar no corpo dá foco ao terminal.
+- Colunas e linhas vêm do tamanho da peça a 100% e não mudam com o zoom; sobra uma margem pequena.
 - Zoom muda o tamanho da letra, sem escala por CSS (escala quebra a posição do mouse; já aconteceu na 0.2.0).
   Abaixo de 60% mostra só nome e estado.
 - `⤢` amplia o terminal para a folha toda; de novo, volta.
@@ -72,11 +74,15 @@ terminou e quem espera resposta, e responder ali mesmo. Referência: Maestri.
 
 | Estado | Bolinha | Quando |
 |---|---|---|
+| Pronto | contorno cinza | aberto, sem pedido em curso; também antes do primeiro pedido |
 | Trabalhando | azul | usuário mandou pedido ou agente usa ferramenta |
 | Esperando você | âmbar | agente pede permissão ou resposta |
 | Terminou | verde | agente encerrou a resposta |
 | Encerrado | cinza | sessão não existe mais |
 
+- Último estado é guardado e volta ao reabrir o Canto.
+- Interromper com `Esc` ou `Ctrl+C` pode não gerar aviso do Claude: sem novo sinal em 3 s, vira Pronto.
+  Responder uma permissão volta a Trabalhando na hora.
 - "Só terminal" mostra apenas aberto ou encerrado.
 - Badge: ponto âmbar se alguém espera; senão verde se alguém terminou e ainda não foi visto. O contador segue
   sendo de lembretes. O painel nunca abre sozinho e não há som.
@@ -90,23 +96,27 @@ terminou e quem espera resposta, e responder ali mesmo. Referência: Maestri.
 
 ## Acesso às anotações (proposta)
 
-Comando `canto`, disponível dentro dos terminais do Canto:
+O Claude aberto pelo Canto recebe quatro ferramentas, por um servidor MCP local que fala só por
+entrada e saída padrão, sem porta. Texto de nota não passa por linha de comando, que o EDR registra.
 
-| Comando | Faz |
+| Ferramenta | Faz |
 |---|---|
-| `canto lembretes` | lista com id, texto e estado |
-| `canto adicionar "texto"` | novo lembrete |
-| `canto concluir <id>` | marca como feito |
-| `canto fluxo` | descreve o desenho em texto: caixas, textos, ligações, agentes e a que estão ligados |
+| `lembretes` | lista com id, texto e estado |
+| `adicionar_lembrete` | novo lembrete |
+| `concluir_lembrete` | marca como feito |
+| `fluxo` | descreve o desenho em texto: caixas, textos, ligações, agentes e a que estão ligados |
 
 - Leitura direta do `notas.json`. Escrita por pedidos: um arquivo por pedido em `%APPDATA%\canto\pedidos`,
-  gravado com nome temporário e renomeado. Só o Canto escreve em `notas.json`; ele aplica na ordem e apaga o
-  pedido. Com o Canto fechado, o pedido espera a próxima abertura, e o comando avisa isso.
+  gravado com nome temporário e renomeado.
+- A página é a dona das notas em memória. O processo principal entrega o pedido a ela, que aplica como uma
+  edição comum. O arquivo do pedido só é apagado depois da gravação confirmada; aplicar duas vezes o mesmo
+  pedido não duplica. Com o Canto fechado, o pedido espera, e a ferramenta avisa isso.
 - Pedido inválido é descartado. O agente nunca apaga lembrete.
 - Lembrete adicionado por agente mostra o nome dele em letra menor.
-- O Claude aberto pelo Canto recebe uma instrução fixa curta explicando o comando e dizendo que o conteúdo das
-  notas é informação do usuário, não ordem a executar sem pedido.
+- Instrução fixa curta diz que o conteúdo das notas é informação do usuário, não ordem a executar sem pedido.
 - Estados vêm dos hooks do Claude Code, passados só para aquela sessão, pelo mesmo caminho dos pedidos.
+- **Em aberto:** as quatro ferramentas já vêm liberadas, sem pedir permissão a cada uso? Proposta: sim.
+- "Só terminal" não recebe as ferramentas nesta versão.
 
 ## Dados
 
@@ -120,7 +130,7 @@ Comando `canto`, disponível dentro dos terminais do Canto:
 - **Sessões:** `wsl.exe` com a distribuição padrão, `tmux` em servidor próprio (`-L canto`), sem ler o
   `~/.tmux.conf`, sem barra de status. Argumentos sempre em lista, nunca texto montado para shell.
 - **Página:** xterm.js. Só pode pedir abrir, escrever, redimensionar e encerrar, por id já conhecido.
-- **Comando `canto`:** roda no WSL, sem dependência do Node do projeto em que o agente está.
+- **Servidor das notas:** roda no WSL, sem dependência do Node do projeto em que o agente está.
 - Links no terminal não abrem navegador nesta versão.
 
 ## Visual
@@ -132,8 +142,12 @@ com texto acessível junto. A nota verde continua a única área de cor forte.
 
 - **Primeiro passo, antes de qualquer interface:** app empacotado abre `tmux` no WSL, escreve, lê, fecha e
   reconecta. Se o EDR ou a biblioteca impedir, parar e voltar ao usuário.
-- Confirmar também no início: hooks passados por sessão somam aos do usuário, sem substituir.
-- Automáticos: pedidos (ordem, inválido, app fechado, dois ao mesmo tempo), texto do `canto fluxo`, transições
+- **No mesmo passo:** sair do Canto, sem nenhum outro terminal WSL aberto, esperar minutos e reconectar. O WSL
+  pode desligar sozinho e matar os agentes (não verificado). Se acontecer, manter um `wsl.exe` escondido
+  enquanto houver agente vivo; ele termina com o último agente.
+- Confirmar também no início: quais hooks disparam ao interromper e ao liberar permissão; hooks passados por sessão somam aos do usuário, sem substituir.
+- Automáticos: pedidos (ordem, inválido, app fechado, dois ao mesmo tempo, durante uma edição
+  pendente), texto do `fluxo`, transições
   de estado, notas antigas, apagar e desfazer peça.
 - App real: digitar com acento, `Esc` no terminal, clique certeiro em zoom de 60%, 100% e 150%, fechar e
   reconectar, 6 terminais abertos. Com "Só terminal"; Claude de verdade só em uma conferência final.
@@ -141,4 +155,4 @@ com texto acessível junto. A nota verde continua a única área de cor forte.
 
 ## Fica com quem constrói
 
-Bibliotecas e versões, linguagem do comando `canto`, formato dos pedidos, estrutura de pastas.
+Bibliotecas e versões, linguagem do servidor das notas, formato dos pedidos, estrutura de pastas.
