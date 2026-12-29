@@ -1,4 +1,4 @@
-import type { Agent } from './agents'
+import type { Agent, AgentState, Request } from './agents'
 
 /** `by`: nome do agente que criou. */
 export type Reminder = { id: string; text: string; done: boolean; by?: string }
@@ -22,12 +22,32 @@ export const emptyNotes = (): Notes => ({
 
 export type Activity = { pinned: boolean; dragging: boolean; editing: boolean }
 
+export type OpenAgent = Pick<Agent, 'id' | 'name' | 'folder' | 'kind'>
+export type OpenResult = { ok: true; agent: Agent } | { ok: false; error: string }
+export type BadgeInfo = { count: number; alert: 'waiting' | 'done' | null }
+
+export type AgentsApi = {
+  folders(): Promise<string[]>
+  open(a: OpenAgent, cols: number, rows: number): Promise<OpenResult>
+  attach(id: string, cols: number, rows: number): Promise<boolean>
+  write(id: string, data: string): void
+  resize(id: string, cols: number, rows: number): void
+  end(id: string): Promise<void>
+  onData(cb: (id: string, data: string) => void): void
+  onState(cb: (id: string, state: AgentState) => void): void
+  onDetached(cb: (id: string) => void): void
+  onRequest(cb: (r: Exclude<Request, { type: 'state' }>) => Promise<boolean>): void
+}
+
 export type CantoApi = {
+  agents: AgentsApi
+  expanded(): Promise<boolean>
+  setExpanded(on: boolean): void
   load(): Promise<LoadResult>
   save(notes: Notes): Promise<SaveResult>
   activity(a: Activity): void
   requestClose(): void
-  onCount(cb: (n: number) => void): void
+  onBadge(cb: (b: BadgeInfo) => void): void
   onOpen(cb: (focusInput: boolean) => void): void
   onClosing(cb: () => void): void
   onFlush(cb: () => Promise<boolean>): void

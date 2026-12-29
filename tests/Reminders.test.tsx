@@ -62,3 +62,7 @@ test('clicar em área vazia da nota põe o cursor no campo', () => {
   fireEvent.click(screen.getByRole('region', { name: 'Lembretes' }))
   expect(document.activeElement).toBe(input)
 })
+test('mostra qual agente criou', () => {
+  setup([{ id: '1', text: 'x', done: false, by: 'frete' }])
+  expect(screen.getByText('por frete')).toBeTruthy()
+})

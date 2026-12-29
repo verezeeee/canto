@@ -21,3 +21,6 @@ export const ICONS: Record<ToolType, ReactNode> = {
 
 export const PinIcon = () => svg(<path d="M7 3h6M8 3v5l-2.5 3h9L12 8V3M10 11v6" />)
 export const NoteIcon = () => svg(<path d="M5 7h10M5 11h10M5 15h5" />)
+export const AgentIcon = () => svg(<path d="M3 4.5h14v11H3zM6 8l2.5 2L6 12M10.5 12.5H14" />)
+export const ExpandIcon = () => svg(<path d="M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5l-5 5M3.5 16.5l5-5" />)
+export const CloseIcon = () => svg(<path d="M5 5l10 10M15 5L5 15" />)

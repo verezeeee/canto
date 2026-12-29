@@ -1,14 +1,18 @@
 import './assetPath'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@xterm/xterm/css/xterm.css'
+import { applyRequest, type Agent } from '../shared/agents'
 import type { Activity, Notes, Reminder, Scene } from '../shared/types'
 import { Board } from './Board'
-import { PinIcon } from './icons'
+import { ExpandIcon, PinIcon } from './icons'
 import { Reminders } from './Reminders'
 import { createSaver } from './saver'
 import './theme.css'
 
 const LOAD_FAILED = 'Não consegui ler o arquivo de notas. Saia do Canto pela bandeja e abra de novo.'
+
+const NO_AGENTS: Agent[] = []
 
 function Panel() {
   const [notes, setNotes] = useState<Notes | null>(null)
@@ -16,12 +20,32 @@ function Panel() {
   const [saveWarning, setSaveWarning] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [pinned, setPinned] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const [draft, setDraft] = useState(false)
   const [drawing, setDrawing] = useState<Pick<Activity, 'dragging' | 'editing'>>({ dragging: false, editing: false })
   const input = useRef<HTMLInputElement>(null)
   const wantsFocus = useRef(false)
   const latest = useRef<Notes | null>(null)
   const [saver] = useState(() => createSaver(window.canto.save, setSaveWarning))
+
+  const save = useCallback(
+    (part: Partial<Notes>) => {
+      if (!latest.current) return
+      latest.current = { ...latest.current, ...part }
+      saver.change(latest.current)
+    },
+    [saver]
+  )
+  const changeAgents = useCallback(
+    (change: (agents: Agent[]) => Agent[]) => {
+      const old = latest.current?.agents ?? []
+      const agents = change(old)
+      if (!latest.current || agents === old) return
+      save({ agents })
+      setNotes(latest.current)
+    },
+    [save]
+  )
 
   // O pedido de foco pode chegar antes de as notas aparecerem.
   const focusField = () => {
@@ -50,6 +74,19 @@ function Panel() {
       void saver.flush()
     })
     window.canto.onFlush(saver.flush)
+    void window.canto.expanded().then(setExpanded)
+    window.canto.agents.onState((id, state) =>
+      changeAgents(list => (list.some(a => a.id === id && a.state !== state) ? list.map(a => (a.id === id ? { ...a, state } : a)) : list))
+    )
+    window.canto.agents.onRequest(async request => {
+      if (!latest.current) return false
+      const next = applyRequest(latest.current, request)
+      if (next !== latest.current) {
+        save({ reminders: next.reminders })
+        setNotes(latest.current)
+      }
+      return saver.flush()
+    })
   }, [saver])
 
   useEffect(
@@ -59,20 +96,13 @@ function Panel() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.target as Element).closest?.('.agent')) return
       if (e.key === 'Escape' && !e.defaultPrevented) window.canto.requestClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const save = useCallback(
-    (part: Partial<Notes>) => {
-      if (!latest.current) return
-      latest.current = { ...latest.current, ...part }
-      saver.change(latest.current)
-    },
-    [saver]
-  )
   const onScene = useCallback((scene: Scene) => save({ scene }), [save])
   const onReminders = (reminders: Reminder[]) => {
     save({ reminders })
@@ -92,9 +122,25 @@ function Panel() {
           <Reminders list={notes.reminders} onChange={onReminders} onDraft={setDraft} inputRef={input} />
           <Board
             initial={notes.scene}
+            agents={notes.agents ?? NO_AGENTS}
+            onAgents={changeAgents}
             onChange={onScene}
             onActivity={setDrawing}
             pin={
+              <>
+              <button
+                type="button"
+                className="tool tool-expand"
+                aria-label="Ampliar"
+                title="Ampliar"
+                aria-pressed={expanded}
+                onClick={() => {
+                  setExpanded(!expanded)
+                  window.canto.setExpanded(!expanded)
+                }}
+              >
+                <ExpandIcon />
+              </button>
               <button
                 type="button"
                 className="tool tool-pin"
@@ -105,6 +151,7 @@ function Panel() {
               >
                 <PinIcon />
               </button>
+              </>
             }
           />
         </div>

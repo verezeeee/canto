@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "canto": {
+      "command": "python3",
+      "args": [
+        "-I",
+        "${CANTO_DIR}/agentes/notas_mcp.py"
+      ],
+      "env": {
+        "CANTO_DIR": "${CANTO_DIR}",
+        "CANTO_AGENT": "${CANTO_AGENT}"
+      }
+    }
+  }
+}

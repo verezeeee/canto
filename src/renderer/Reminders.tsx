@@ -66,7 +66,10 @@ export function Reminders({ list, onChange, onDraft, inputRef }: Props) {
             <li key={r.id}>
               <label className={r.done ? 'is-done' : undefined}>
                 <input type="checkbox" checked={r.done} onChange={() => onChange(toggle(list, r.id))} />
-                <span>{r.text}</span>
+                <span>
+                  {r.text}
+                  {r.by && <small>por {r.by}</small>}
+                </span>
               </label>
             </li>
           ))}

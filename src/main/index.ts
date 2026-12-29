@@ -3,7 +3,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { openCount } from '../shared/reminders'
-import type { Activity, Notes } from '../shared/types'
+import type { Activity, BadgeInfo, Notes } from '../shared/types'
+import { setupAgents } from './agents'
 import { badgeBounds, contains, panelBounds } from './bounds'
 import { closeByUser, closed, focusLost, isHeld, openByShortcut, step, type HoverState } from './hover'
 import { isAllowed, resolveAsset } from './protocol'
@@ -41,18 +42,26 @@ let tray: Tray
 let state: HoverState = closed
 let activity: Activity = { pinned: false, dragging: false, editing: false }
 let hiding: ReturnType<typeof setTimeout> | undefined
-let count = 0
+let badgeInfo: BadgeInfo = { count: 0, alert: null }
+let agents: ReturnType<typeof setupAgents> | undefined
 let quitting = false
 let focusOnLoad = false
 
 const configFile = () => join(app.getPath('userData'), 'config.json')
 
-function readHidden(): boolean {
+type Config = { hideInCapture: boolean; expanded: boolean }
+
+function readConfig(): Config {
+  const base: Config = { hideInCapture: true, expanded: false }
   try {
-    return JSON.parse(readFileSync(configFile(), 'utf8')).hideInCapture !== false
+    return { ...base, ...JSON.parse(readFileSync(configFile(), 'utf8')) }
   } catch {
-    return true
+    return base
   }
+}
+
+function writeConfig(part: Partial<Config>): void {
+  writeFileSync(configFile(), JSON.stringify({ ...readConfig(), ...part }))
 }
 
 function setHidden(hidden: boolean): void {
@@ -97,11 +106,12 @@ function makeWindow(page: string, focusable: boolean): BrowserWindow {
 function place(): void {
   const { workArea } = screen.getPrimaryDisplay()
   badge.setBounds(badgeBounds(workArea))
-  panel.setBounds(panelBounds(workArea))
+  panel.setBounds(panelBounds(workArea, readConfig().expanded))
 }
 
 function openPanel(focus: boolean): void {
   if (!panel) return
+  agents?.seen()
   if (focus) state = openByShortcut()
   focusOnLoad = focus
   clearTimeout(hiding)
@@ -148,9 +158,15 @@ function tick(): void {
   if (!state.open && wasOpen) closePanel(state)
 }
 
-function setCount(notes: Notes): void {
-  count = openCount(notes.reminders)
-  badge.webContents.send('count', count)
+function updateBadge(part: Partial<BadgeInfo>): void {
+  badgeInfo = { ...badgeInfo, ...part }
+  if (!badge.isDestroyed()) badge.webContents.send('badge', badgeInfo)
+}
+
+/** O atalho também fecha: dentro de um terminal, Esc vai para o agente. */
+function togglePanel(): void {
+  if (state.open && panel.isFocused()) closePanel(closeByUser())
+  else openPanel(true)
 }
 
 function buildTray(shortcutOk: boolean): void {
@@ -164,10 +180,10 @@ function buildTray(shortcutOk: boolean): void {
       {
         label: 'Ocultar no compartilhamento',
         type: 'checkbox',
-        checked: readHidden(),
+        checked: readConfig().hideInCapture,
         click: item => {
           setHidden(item.checked)
-          writeFileSync(configFile(), JSON.stringify({ hideInCapture: item.checked }))
+          writeConfig({ hideInCapture: item.checked })
         }
       },
       {
@@ -232,29 +248,42 @@ function start(): void {
 
   ipcMain.handle('load', async () => {
     const result = await store.load()
-    setCount(result.notes)
+    updateBadge({ count: openCount(result.notes.reminders) })
+    agents?.loaded(result.notes)
     // A página pode ter carregado depois de o painel abrir.
     if (state.open) panel.webContents.send('open', focusOnLoad)
     return result
   })
   ipcMain.handle('save', (_e, notes: Notes) => {
-    setCount(notes)
+    updateBadge({ count: openCount(notes.reminders) })
     return store.save(notes)
   })
   ipcMain.on('activity', (_e, a: Activity) => (activity = a))
+  ipcMain.handle('expanded', () => readConfig().expanded)
+  ipcMain.on('set-expanded', (_e, on: boolean) => {
+    writeConfig({ expanded: on === true })
+    place()
+  })
   ipcMain.on('request-close', () => closePanel(closeByUser()))
 
   badge = makeWindow('badge.html', false)
   panel = makeWindow('panel.html', true)
-  badge.webContents.on('did-finish-load', () => badge.webContents.send('count', count))
-  setHidden(readHidden())
+  badge.webContents.on('did-finish-load', () => badge.webContents.send('badge', badgeInfo))
+  agents = setupAgents({
+    userData: app.getPath('userData'),
+    scripts: resource('wsl'),
+    page: () => panel.webContents,
+    panelOpen: () => panel.isVisible(),
+    onAlert: alert => updateBadge({ alert })
+  })
+  setHidden(readConfig().hideInCapture)
   place()
   badge.showInactive()
   for (const e of ['display-metrics-changed', 'display-added', 'display-removed'] as const) {
     screen.on(e as 'display-added', place)
   }
 
-  buildTray(globalShortcut.register(SHORTCUT, () => openPanel(true)))
+  buildTray(globalShortcut.register(SHORTCUT, togglePanel))
   const poll = setInterval(tick, POLL_MS)
 
   panel.on('blur', () => (state = focusLost(state)))
@@ -273,6 +302,7 @@ function start(): void {
       quitting = true
       clearInterval(poll)
       clearTimeout(hiding)
+      agents?.stop()
       app.quit()
     })
   })
