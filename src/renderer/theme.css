@@ -129,6 +129,7 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; }
 .board { position: relative; min-width: 0; min-height: 0; }
 .canvas {
   position: absolute;
+  isolation: isolate; /* as camadas internas do Excalidraw não sobem sobre os agentes */
   inset: 0 0 0 -264px; /* passa por baixo da nota; ver NOTE_WIDTH em Board.tsx */
   background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
 }

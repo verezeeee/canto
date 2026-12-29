@@ -136,10 +136,10 @@ export function setupAgents(host: Host) {
       unseen = false
       refresh()
     },
-    stop(): void {
+    stop(): Promise<void> {
       clearInterval(poll)
       for (const t of interrupts.values()) clearTimeout(t)
-      sessions.detachAll()
+      return sessions.detachAll()
     }
   }
 }

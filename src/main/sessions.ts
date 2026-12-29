@@ -45,8 +45,12 @@ export function createSessions(userData: string, scripts: string, on: Handlers) 
     return new Set(out?.split('\n').filter(Boolean))
   }
 
+  /**
+   * O vigia precisa viver mais que o Canto. Com `detached`, o Windows abre um console que rouba o foco;
+   * sem `detached`, ele morre junto. O cmd some logo e deixa o wsl.exe no console escondido dele.
+   */
   function watch(): void {
-    spawn('wsl.exe', ['--exec', 'sh', `${dir}/agentes/vigia.sh`], { detached: true, stdio: 'ignore', windowsHide: true })
+    spawn('cmd.exe', ['/d', '/c', 'start', '/b', 'wsl.exe', '--exec', 'sh', `${dir}/agentes/vigia.sh`], { stdio: 'ignore', windowsHide: true })
       .on('error', () => {})
       .unref()
   }
@@ -71,7 +75,7 @@ export function createSessions(userData: string, scripts: string, on: Handlers) 
 
     attach(agent: Agent, cols: number, rows: number): void {
       if (links.has(agent.id)) return
-      const link = pty.spawn('wsl.exe', attachArgs(agent, dir), { name: 'xterm-256color', cols, rows, useConptyDll: true })
+      const link = pty.spawn('wsl.exe', attachArgs(agent, dir), { name: 'xterm-256color', cols, rows })
       links.set(agent.id, link)
       link.onData(data => on.onData(agent.id, data))
       link.onExit(() => {
@@ -93,15 +97,13 @@ export function createSessions(userData: string, scripts: string, on: Handlers) 
 
     end: (id: string): Promise<unknown> => wsl('tmux', '-L', SOCKET, 'kill-session', '-t', `=${id}`),
 
-    /** Solta as ligações; as sessões continuam vivas no WSL. */
-    detachAll(): void {
-      for (const link of links.values()) {
-        try {
-          link.kill()
-        } catch {
-          // já encerrada
-        }
-      }
+    /**
+     * Solta as ligações; as sessões continuam vivas no WSL.
+     * Quem pede é o tmux: matar o wsl.exe daqui trava a saída do app no Windows.
+     */
+    async detachAll(): Promise<void> {
+      await Promise.all([...links.keys()].map(id => wsl('tmux', '-L', SOCKET, 'detach-client', '-s', `=${id}`)))
+      for (let left = 20; links.size && left > 0; left--) await new Promise(r => setTimeout(r, 50))
     }
   }
 }

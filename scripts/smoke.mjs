@@ -25,6 +25,14 @@ async function launch() {
   const panel = page('panel.html')
   const badge = page('badge.html')
   panel.on('console', m => m.type() === 'error' && consoleErrors.push(m.text()))
+  await app.evaluate(({ BrowserWindow }) => {
+    globalThis.events = []
+    const t0 = Date.now()
+    for (const w of BrowserWindow.getAllWindows()) {
+      for (const e of ['blur', 'focus', 'show', 'hide']) w.on(e, () => events.push([Date.now() - t0, w.getBounds().width, e].join(' ')))
+    }
+  })
+  panel.setDefaultTimeout(4000)
   await panel.waitForSelector('.reminders')
   const win = () =>
     app.evaluate(({ BrowserWindow, screen }) => {
@@ -41,7 +49,16 @@ async function launch() {
     await mouse(b.x + 40, b.y + 40)
   }
   const shortcut = () => app.evaluate(({ app }) => void app.emit('second-instance'))
-  return { app, panel, badge, win, mouse, overBadge, shortcut }
+  // app.close() esperaria os pipes, que o vigia do WSL herda e segura.
+  const quit = async () => {
+    const child = app.process()
+    const exited = new Promise(r => child.once('exit', r))
+    await app.evaluate(({ app }) => void setTimeout(() => app.quit())).catch(() => {})
+    const code = await Promise.race([exited, wait(8000).then(() => 'preso')])
+    if (code === 'preso') child.kill()
+    return code
+  }
+  return { app, panel, badge, win, mouse, overBadge, shortcut, quit }
 }
 
 const shot = async name => {
@@ -240,9 +257,7 @@ check('sair grava o que estava pendente e reabrir mostra', async () => {
   await c.panel.keyboard.type('último')
   await c.panel.keyboard.press('Enter')
   await c.panel.evaluate(() => window.canto.requestClose())
-  const exited = new Promise(r => c.app.process().once('exit', code => r(code)))
-  await c.app.close()
-  assert.equal(await Promise.race([exited, wait(5000).then(() => 'preso')]), 0, 'processo encerra limpo')
+  assert.equal(await c.quit(), 0, 'processo encerra limpo')
   assert.equal(saved().reminders[0].text, 'último')
   c = await launch()
   assert.equal(await c.panel.locator('.reminders li').count(), 3)
@@ -254,21 +269,157 @@ check('sair grava o que estava pendente e reabrir mostra', async () => {
   if (shots) await c.badge.screenshot({ path: join(shots, 'badge.png'), omitBackground: true })
 })
 
+const terminalText = () => c.panel.locator('.agent .xterm-rows').innerText()
+const until = async (what, fn, ms = 8000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await wait(100)) if (await fn()) return
+  assert.fail(`esperei por: ${what}\n${await terminalText().catch(() => '')}`)
+}
+const run = async line => {
+  await c.panel.keyboard.type(line)
+  await c.panel.keyboard.press('Enter')
+}
+const agent = () => c.panel.locator('.agent')
+check('agente: pasta inexistente é recusada; criar abre terminal real', async () => {
+  await c.shortcut()
+  await wait(300)
+  await c.panel.getByRole('button', { name: 'Agente', exact: true }).click()
+  await c.panel.getByLabel('Nome').fill('prova')
+  await c.panel.getByLabel('Só terminal').check()
+  await c.panel.getByLabel('Pasta').fill('~/nao-existe-xyz')
+  await c.panel.getByRole('button', { name: 'Criar agente' }).click()
+  await until('aviso de pasta', () => c.panel.getByText('não existe').isVisible(), 20000)
+  await c.panel.getByLabel('Pasta').fill('/tmp')
+  await shot('menu')
+  await c.panel.getByRole('button', { name: 'Criar agente' }).click()
+  await until('peça', () => agent().isVisible(), 20000)
+  await until('prompt', async () => (await terminalText()).trim().length > 0, 20000)
+  await until('shell pronto', async () => {
+    const t = await terminalText()
+    if (t.includes('Would you like to update')) await c.panel.keyboard.press('n')
+    return /[╰$%#]/.test(t)
+  }, 20000)
+  await wait(1200)
+  await run('exec sh')
+  await wait(300)
+  await run('X="ação"; clear; echo "<$X-$((40+2))>"; pwd')
+  await until('saída', async () => /<ação-42>\s+\/tmp/.test(await terminalText()))
+})
+check('agente: teclas ficam no terminal e seguram o painel', async () => {
+  const count = saved().scene.elements.length
+  for (const k of ['Escape', 'Control+z', 'Control+r', 'Delete', 'Control+c']) await c.panel.keyboard.press(k)
+  await c.mouse(5, 5)
+  await wait(900)
+  assert.equal((await c.win()).open, true)
+  assert.equal(saved().scene.elements.length, count)
+  assert.equal(await agent().count(), 1)
+})
+check('agente: peça segue o arrasto, e a grade cabe em qualquer zoom', async () => {
+  const p = c.panel
+  const head = await p.locator('.agent header').boundingBox()
+  await p.getByRole('button', { name: 'Selecionar' }).click()
+  await p.mouse.move(head.x + 200, head.y + 12)
+  await p.mouse.down()
+  await p.mouse.move(head.x + 230, head.y + 52, { steps: 5 })
+  await p.mouse.up()
+  await wait(300)
+  const moved = await p.locator('.agent header').boundingBox()
+  assert.ok(Math.abs(moved.x - head.x - 30) < 3 && Math.abs(moved.y - head.y - 40) < 3, JSON.stringify([head, moved]))
+  await shot('agente')
+  const fits = () => p.evaluate(() => {
+    const s = document.querySelector('.agent .xterm-screen').getBoundingClientRect()
+    const b = document.querySelector('.agent-body').getBoundingClientRect()
+    return s.width <= b.width + 1 && s.height <= b.height + 1
+  })
+  assert.ok(await fits(), '100%')
+  await p.keyboard.down('Control')
+  for (const dy of [-100, -100, 100, 100, 100, 100]) {
+    await p.mouse.move(moved.x + 200, moved.y + 8)
+    await p.mouse.wheel(0, dy)
+    await wait(250)
+    const compact = await p.locator('.agent.is-compact').count()
+    if (!compact) assert.ok(await fits(), `zoom ${dy}`)
+  }
+  await p.keyboard.up('Control')
+  await shot('zoom')
+  await p.evaluate(() => document.querySelector('.excalidraw-container').focus())
+  await p.keyboard.press('Control+0')
+  await wait(400)
+  await p.keyboard.press('Shift+1')
+  await wait(600)
+})
+check('agente: lê as notas e cria lembrete pela ferramenta', async () => {
+  await c.panel.locator('.agent-body').click()
+  await wait(200)
+  const ask = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'adicionar_lembrete', arguments: { texto: 'veio do agente' } } })
+  await run(`clear; echo '${ask}' | python3 -I "$CANTO_DIR/agentes/notas_mcp.py"`)
+  await until('lembrete na nota', () => c.panel.locator('.reminders').getByText('por prova').isVisible())
+  await until('confirmação', async () => (await terminalText()).replace(/\s/g, '').includes('Lembreteadicionado.'))
+  assert.equal(saved().reminders[0].text, 'veio do agente')
+})
+check('agente: apagar a peça não encerra; volta com a mesma tela', async () => {
+  const p = c.panel
+  await run('clear; echo ainda-aqui')
+  await until('texto', async () => (await terminalText()).includes('ainda-aqui'))
+  const head = await p.locator('.agent header').boundingBox()
+  await p.getByRole('button', { name: 'Selecionar' }).click()
+  await p.mouse.click(head.x + 200, head.y + 12)
+  await p.keyboard.press('Delete')
+  await wait(300)
+  assert.equal(await agent().count(), 0)
+  await p.getByRole('button', { name: 'Agente', exact: true }).click()
+  await p.getByRole('button', { name: 'Pôr no quadro' }).click()
+  await until('peça de volta', async () => (await agent().count()) === 1 && (await terminalText()).includes('ainda-aqui'))
+})
+check('agente: sobrevive a sair do Canto; ampliar muda a folha', async () => {
+  await wait(700)
+  assert.equal(await c.quit(), 0, 'sai com agente aberto')
+  c = await launch()
+  await c.shortcut()
+  await until('tela reconectada', async () => (await agent().count()) === 1 && (await terminalText()).includes('ainda-aqui'), 20000)
+  await c.panel.getByRole('button', { name: 'Ampliar', exact: true }).click()
+  await wait(500)
+  const w = await c.win()
+  assert.ok(w.panelAt.width > 1200, JSON.stringify(w.panelAt))
+  await shot('ampliado')
+  await c.panel.getByRole('button', { name: 'Ampliar agente' }).click()
+  await wait(400)
+  await shot('agente-ampliado')
+  await c.panel.getByRole('button', { name: 'Voltar ao quadro' }).click()
+  await c.panel.getByRole('button', { name: 'Ampliar', exact: true }).click()
+  await wait(300)
+})
+check('agente: encerrar pede confirmação e some', async () => {
+  await c.panel.getByRole('button', { name: 'Encerrar prova' }).click()
+  await c.panel.getByRole('button', { name: 'Cancelar' }).click()
+  assert.equal(await agent().count(), 1)
+  await c.panel.getByRole('button', { name: 'Encerrar prova' }).click()
+  await c.panel.getByRole('button', { name: 'Encerrar', exact: true }).click()
+  await until('sumir', async () => (await agent().count()) === 0)
+  await wait(800)
+  assert.deepEqual(saved().agents, [])
+  await c.panel.evaluate(() => window.canto.requestClose())
+  await wait(400)
+})
+
 const limit = setTimeout(() => {
   console.log('FALHOU tempo esgotado')
   c?.app.process().kill()
   process.exit(1)
-}, 75_000)
+}, Number(process.env.LIMIT_MS ?? 100_000))
 let failed = 0
 try {
   c = await launch()
-  for (const [name, fn] of checks) {
+  const part = process.env.PART // agente | base | vazio: tudo
+  for (const [name, fn] of checks.filter(([n]) => !part || n.startsWith('agente') === (part === 'agente'))) {
     try {
       await fn()
       console.log('ok    ', name)
     } catch (e) {
       failed++
-      console.log('FALHOU', name, '\n', e.message)
+      console.log('FALHOU', name, '\n', e.message.slice(0, 900))
+      console.log(JSON.stringify(await c.win()), JSON.stringify(await c.app.evaluate(() => globalThis.events ?? [])))
+      await shot('falha').catch(e => console.log(e.message))
+      if (part === 'agente') break // cada passo depende do anterior
     }
   }
   const memory = await c.app.evaluate(({ app }) =>
@@ -279,8 +430,14 @@ try {
     console.log('FALHOU console limpo\n', consoleErrors.join('\n '))
   }
 } finally {
-  await c?.app.close().catch(() => {})
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
+  await c?.quit().catch(() => {})
+  await wait(300)
+  try {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
+  } catch {
+    console.log('perfil temporário ainda em uso:', profile)
+  }
+  console.log('FIM')
 }
 clearTimeout(limit)
 process.exit(failed ? 1 : 0)
