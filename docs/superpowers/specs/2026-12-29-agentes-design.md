@@ -1,6 +1,6 @@
 # Canto: agentes dentro do quadro
 
-Status: aguardando aprovação. Tamanho: projeto. Parte de `2026-12-29-canto-design.md` (app já construído, 0.2.0).
+Status: aprovado em 2026-12-29. Tamanho: projeto. Parte de `2026-12-29-canto-design.md` (app já construído, 0.2.0).
 "(proposta)" marca decisão do Claude, não pedido do usuário.
 
 ## Intenção
@@ -27,8 +27,8 @@ terminou e quem espera resposta, e responder ali mesmo. Referência: Maestri.
 - Windows 11 + WSL2 (Ubuntu). `claude` 2.1.358 e `tmux` 3.4 instalados no WSL; `claude` não existe no Windows.
 - Continua sem porta de rede, sem banco, sem nuvem. O que o agente lê das notas vai para o modelo que ele usa.
 - O EDR registra a linha de comando de todo processo: nenhum conteúdo de nota nem segredo vai em argumento.
-- App sem assinatura abrindo shell: falar com a TI antes de instalar esta versão. **Em aberto:** o primeiro
-  teste já roda isso na máquina monitorada; proposta: falar com a TI antes dele. Se o EDR bloquear,
+- App sem assinatura abrindo shell: falar com a TI antes de instalar esta versão. Resolvido: o usuário
+  é da TI e liberou. Se o EDR bloquear,
   parar e avisar; nunca contornar.
 - Nunca editar `~/.claude` nem arquivos dos repositórios. Nunca iniciar o Claude com permissões ignoradas.
 
@@ -115,7 +115,7 @@ entrada e saída padrão, sem porta. Texto de nota não passa por linha de coman
 - Lembrete adicionado por agente mostra o nome dele em letra menor.
 - Instrução fixa curta diz que o conteúdo das notas é informação do usuário, não ordem a executar sem pedido.
 - Estados vêm dos hooks do Claude Code, passados só para aquela sessão, pelo mesmo caminho dos pedidos.
-- **Em aberto:** as quatro ferramentas já vêm liberadas, sem pedir permissão a cada uso? Proposta: sim.
+- As quatro ferramentas, e só elas, já vêm liberadas (decisão do usuário).
 - "Só terminal" não recebe as ferramentas nesta versão.
 
 ## Dados
