@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { _electron } from 'playwright-core'
 
 const profile = mkdtempSync(join(tmpdir(), 'canto-smoke-'))
+const shots = process.env.SHOTS_DIR // opcional: salva imagens do painel
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const saved = () => JSON.parse(readFileSync(join(profile, 'notas.json'), 'utf8'))
 const consoleErrors = []
@@ -40,6 +41,9 @@ async function launch() {
   return { app, panel, badge, win, mouse, overBadge, shortcut }
 }
 
+const shot = async name => {
+  if (shots) await c.panel.screenshot({ path: join(shots, `${name}.png`) })
+}
 const checks = []
 const check = (name, fn) => checks.push([name, fn])
 let c
@@ -83,17 +87,107 @@ check('Esc fecha, e o mouse parado no canto não reabre', async () => {
   await c.mouse(5, 5)
   await wait(100)
 })
+check('desenha caixas e seta que acompanha a caixa', async () => {
+  await c.shortcut()
+  await wait(400)
+  const p = c.panel
+  const box = await p.locator('.canvas').boundingBox()
+  const drag = async (x1, y1, x2, y2) => {
+    await p.mouse.move(box.x + x1, box.y + y1)
+    await p.mouse.down()
+    await p.mouse.move(box.x + (x1 + x2) / 2, box.y + (y1 + y2) / 2, { steps: 4 })
+    await p.mouse.move(box.x + x2, box.y + y2, { steps: 4 })
+    await p.mouse.up()
+    await wait(80)
+  }
+  const tool = name => p.getByRole('button', { name, exact: true }).click()
+  await tool('Retângulo')
+  await drag(60, 150, 200, 230)
+  await tool('Losango')
+  await drag(400, 140, 540, 240)
+  await tool('Seta')
+  await drag(206, 190, 394, 190)
+  await tool('Texto')
+  await p.mouse.click(box.x + 80, box.y + 300)
+  await p.keyboard.type('integração não responde')
+  await shot('desenho')
+  const extras = await p.locator('.excalidraw button:visible').count()
+  assert.equal(extras, 0, 'interface original do Excalidraw escondida')
+  await p.keyboard.press('Escape')
+  await wait(100)
+  assert.equal((await c.win()).open, true, 'Esc no texto não fecha o painel')
+  await wait(800)
+  const kinds = () => saved().scene.elements.map(e => e.type)
+  assert.deepEqual(kinds().sort(), ['arrow', 'diamond', 'rectangle', 'text'])
+  const arrow = () => saved().scene.elements.find(e => e.type === 'arrow')
+  assert.ok(arrow().startBinding && arrow().endBinding, 'seta presa nas duas pontas')
+  const before = arrow().y + arrow().points[0][1]
+  await tool('Selecionar')
+  await drag(60, 170, 60, 250)
+  await wait(800)
+  assert.notEqual(arrow().y + arrow().points[0][1], before)
+  await p.keyboard.press('Control+z')
+  await wait(800)
+  assert.ok(Math.abs(arrow().y + arrow().points[0][1] - before) < 1, 'Ctrl+Z desfaz')
+})
+check('arrasto para fora não fecha; alfinete segura; soltar fecha', async () => {
+  const box = await c.panel.locator('.canvas').boundingBox()
+  await c.overBadge()
+  await wait(100)
+  await c.panel.getByRole('button', { name: 'Lápis' }).click()
+  await c.panel.mouse.move(box.x + 300, box.y + 400)
+  await c.panel.mouse.down()
+  await c.mouse(5, 5)
+  await wait(800)
+  assert.equal((await c.win()).open, true, 'arrastando')
+  await c.panel.getByRole('button', { name: 'Manter aberto' }).evaluate(b => b.click())
+  await c.panel.mouse.up()
+  await wait(800)
+  assert.equal((await c.win()).open, true, 'com alfinete')
+  await c.panel.getByRole('button', { name: 'Manter aberto' }).evaluate(b => b.click())
+  await wait(1000)
+  assert.equal((await c.win()).open, false, 'solto')
+})
+check('marcar feito desce na lista; texto longo não estoura', async () => {
+  await c.shortcut()
+  await wait(300)
+  for (const t of ['rever PR do frete', 'https://exemplo.local/' + 'abc123'.repeat(12)]) {
+    await c.panel.keyboard.type(t)
+    await c.panel.keyboard.press('Enter')
+  }
+  await c.panel.getByLabel('rever PR do frete').click()
+  assert.equal(await c.panel.locator('.reminders li').last().innerText(), 'rever PR do frete')
+  assert.equal(await c.panel.evaluate(() => {
+    const l = document.querySelector('.reminders')
+    return l.scrollWidth > l.clientWidth
+  }), false)
+  assert.equal(await c.panel.evaluate(() => [...document.fonts].some(f => f.family === 'Excalifont' && f.status === 'loaded')), true)
+  await shot('lembretes')
+  await c.panel.getByText('Limpar feitos').click()
+  await c.panel.keyboard.press('Escape')
+  await wait(400)
+})
 check('sair grava o que estava pendente e reabrir mostra', async () => {
   await c.shortcut()
   await wait(300)
   await c.panel.keyboard.type('último')
   await c.panel.keyboard.press('Enter')
+  await c.panel.evaluate(() => window.canto.requestClose())
+  const exited = new Promise(r => c.app.process().once('exit', code => r(code)))
   await c.app.close()
+  assert.equal(await Promise.race([exited, wait(5000).then(() => 'preso')]), 0, 'processo encerra limpo')
   assert.equal(saved().reminders[0].text, 'último')
   c = await launch()
-  assert.equal(await c.panel.locator('.reminders li').count(), 2)
+  assert.equal(await c.panel.locator('.reminders li').count(), 3)
+  assert.ok(saved().scene.elements.length >= 4)
+  if (shots) await c.badge.screenshot({ path: join(shots, 'badge.png'), omitBackground: true })
 })
 
+const limit = setTimeout(() => {
+  console.log('FALHOU tempo esgotado')
+  c?.app.process().kill()
+  process.exit(1)
+}, 75_000)
 let failed = 0
 try {
   c = await launch()
@@ -114,4 +208,5 @@ try {
   await c?.app.close().catch(() => {})
   rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
 }
+clearTimeout(limit)
 process.exit(failed ? 1 : 0)

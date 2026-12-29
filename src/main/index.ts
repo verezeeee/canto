@@ -228,14 +228,17 @@ function start(): void {
   }
 
   buildTray(globalShortcut.register(SHORTCUT, () => openPanel(true)))
-  setInterval(tick, POLL_MS)
+  const poll = setInterval(tick, POLL_MS)
 
   panel.on('query-session-end', () => panel.webContents.send('flush'))
   app.on('before-quit', e => {
     if (quitting) return
     e.preventDefault()
     void flushPanel().then(() => {
+      // Janelas serão destruídas: nada mais pode tocar nelas.
       quitting = true
+      clearInterval(poll)
+      clearTimeout(hiding)
       app.quit()
     })
   })

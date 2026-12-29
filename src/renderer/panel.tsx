@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import './assetPath'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { Activity, Notes } from '../shared/types'
+import type { Activity, Notes, Reminder, Scene } from '../shared/types'
+import { Board } from './Board'
+import { PinIcon } from './icons'
 import { Reminders } from './Reminders'
 import { createSaver } from './saver'
 import './theme.css'
@@ -12,7 +15,9 @@ function Panel() {
   const [loadWarning, setLoadWarning] = useState<string | null>(null)
   const [saveWarning, setSaveWarning] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
-  const [activity, setActivity] = useState<Activity>({ pinned: false, dragging: false, editing: false })
+  const [pinned, setPinned] = useState(false)
+  const [draft, setDraft] = useState(false)
+  const [drawing, setDrawing] = useState<Pick<Activity, 'dragging' | 'editing'>>({ dragging: false, editing: false })
   const input = useRef<HTMLInputElement>(null)
   const latest = useRef<Notes | null>(null)
   const [saver] = useState(() => createSaver(window.canto.save, setSaveWarning))
@@ -37,7 +42,10 @@ function Panel() {
     window.canto.onFlush(saver.flush)
   }, [saver])
 
-  useEffect(() => window.canto.activity(activity), [activity])
+  useEffect(
+    () => window.canto.activity({ pinned, dragging: drawing.dragging, editing: drawing.editing || draft }),
+    [pinned, drawing, draft]
+  )
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -47,25 +55,46 @@ function Panel() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const change = (part: Partial<Notes>) => {
-    if (!latest.current) return
-    latest.current = { ...latest.current, ...part }
+  const save = useCallback(
+    (part: Partial<Notes>) => {
+      if (!latest.current) return
+      latest.current = { ...latest.current, ...part }
+      saver.change(latest.current)
+    },
+    [saver]
+  )
+  const onScene = useCallback((scene: Scene) => save({ scene }), [save])
+  const onReminders = (reminders: Reminder[]) => {
+    save({ reminders })
     setNotes(latest.current)
-    saver.change(latest.current)
   }
 
   const warning = saveWarning ?? loadWarning
   return (
     <main className={open ? 'sheet is-open' : 'sheet'}>
-      {warning && <p role="alert" className="warning">{warning}</p>}
-      {notes && (
-        <Reminders
-          list={notes.reminders}
-          onChange={reminders => change({ reminders })}
-          onDraft={editing => setActivity(a => ({ ...a, editing }))}
-          inputRef={input}
-        />
+      {warning && (
+        <p role="alert" className="warning">
+          {warning}
+        </p>
       )}
+      {notes && (
+        <div className="columns">
+          <Reminders list={notes.reminders} onChange={onReminders} onDraft={setDraft} inputRef={input} />
+          <Board initial={notes.scene} onChange={onScene} onActivity={setDrawing}>
+            <button
+              type="button"
+              className="tool tool-pin"
+              aria-label="Manter aberto"
+              title="Manter aberto"
+              aria-pressed={pinned}
+              onClick={() => setPinned(!pinned)}
+            >
+              <PinIcon />
+            </button>
+          </Board>
+        </div>
+      )}
+      <div className="corner" aria-hidden="true" />
     </main>
   )
 }

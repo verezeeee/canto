@@ -12,7 +12,12 @@ export default defineConfig({
     plugins: [
       react(),
       {
-        name: 'excalidraw-fonts',
+        name: 'excalidraw-local',
+        // O Excalidraw sempre soma um CDN como reserva das fontes; aqui não sai nada para a rede.
+        transform: (code, id) =>
+          id.includes('@excalidraw/excalidraw') && code.includes('https://esm.sh/')
+            ? { code: code.replaceAll('https://esm.sh/', 'app://canto/'), map: null }
+            : null,
         closeBundle: () =>
           cpSync('node_modules/@excalidraw/excalidraw/dist/prod/fonts', 'out/renderer/fonts', { recursive: true })
       }

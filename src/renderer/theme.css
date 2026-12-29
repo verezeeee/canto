@@ -1,3 +1,114 @@
-html, body, #root { height: 100%; margin: 0; background: transparent; }
-.fold { position: absolute; inset: 0; background: #8fb07f; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
-.sheet { height: 100%; background: #e3ecdc; color: #1d2b4a; }
+@import '@fontsource-variable/schibsted-grotesk';
+
+:root {
+  --paper: #e3ecdc;
+  --grid: #c6d6bc;
+  --fold: #8fb07f;
+  --ink: #1d2b4a;
+  --graphite: #5c6675;
+  --red: #b92f45;
+  --fold-size: 28px;
+  font: 400 15px/1.4 'Schibsted Grotesk Variable', sans-serif;
+  color: var(--ink);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; background: transparent; overflow: hidden; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* Badge: o canto da folha, dobrado sobre a tela */
+.fold {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 0 7px 5px;
+  background: linear-gradient(135deg, transparent 50%, var(--ink) 50%, var(--ink) calc(50% + 1.5px), var(--fold) calc(50% + 1.5px));
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  cursor: default;
+}
+
+/* Painel: a folha se desdobra a partir do mesmo canto */
+.sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--paper);
+  border: 1.5px solid var(--ink);
+  /* Triângulo que cresce: a diagonal varre do canto até o lado oposto */
+  clip-path: polygon(100% calc(100% - 56px), 100% 100%, calc(100% - 56px) 100%);
+  transition: clip-path 180ms cubic-bezier(0.3, 0, 0.2, 1);
+}
+.sheet.is-open { clip-path: polygon(100% -102%, 100% 100%, -102% 100%); }
+
+.corner {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--fold-size);
+  height: var(--fold-size);
+  background: linear-gradient(135deg, transparent 50%, var(--ink) 50%, var(--ink) calc(50% + 1.5px), var(--fold) calc(50% + 1.5px));
+  pointer-events: none;
+  z-index: 10;
+}
+
+.warning { margin: 0; padding: 8px 16px; color: var(--red); font-weight: 600; border-bottom: 1.5px solid var(--red); }
+.columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px 1fr; }
+
+/* Lembretes */
+.reminders { display: flex; flex-direction: column; min-height: 0; border-right: 1.5px solid var(--grid); }
+.reminders-input {
+  height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 1.5px solid var(--ink);
+  background: transparent;
+  font-weight: 500;
+}
+.reminders-input::placeholder { color: var(--graphite); opacity: 1; }
+.reminders-input:focus-visible { outline-offset: -3px; }
+.reminders-empty { margin: 14px 16px; color: var(--graphite); }
+.reminders-list { flex: 1; margin: 0; padding: 8px 0; list-style: none; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--fold) transparent; }
+.reminders-list label { display: flex; gap: 10px; padding: 6px 16px; cursor: pointer; }
+.reminders-list span { min-width: 0; overflow-wrap: anywhere; }
+.reminders-list input { flex: none; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--ink); }
+.reminders-list .is-done { color: var(--graphite); text-decoration: line-through; }
+.reminders-clear {
+  align-self: flex-start;
+  margin: 6px 8px 10px;
+  padding: 5px 8px;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* Desenho */
+.board { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.toolbar { display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 8px; border-bottom: 1.5px solid var(--ink); }
+.tool { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; }
+.tool:hover { background: var(--grid); }
+.tool[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
+.tool-eraser[aria-pressed='true'] { background: var(--red); }
+.tool-pin { margin-left: auto; }
+.canvas {
+  flex: 1;
+  min-height: 0;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+}
+.canvas .excalidraw :is(.layer-ui__wrapper, .FixedSideContainer, .App-bottom-bar, .mobile-misc-tools-container) {
+  display: none;
+}
+.canvas .excalidraw, .canvas .excalidraw-container { background: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet { transition: none; }
+}
