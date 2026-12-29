@@ -68,10 +68,11 @@ def reminders(_):
 
 
 def add_reminder(args):
-    text = one_line(args.get("texto", ""))
+    text = args.get("texto")
+    text = one_line(text) if isinstance(text, str) else ""
     if not text:
         raise ToolError("O lembrete precisa de texto.")
-    if len(text) > 2000:
+    if len(text.encode("utf-16-le")) > 4000:  # o Canto conta em UTF-16
         raise ToolError("Lembrete longo demais: máximo de 2000 caracteres.")
     return send({"type": "add", "id": str(uuid.uuid4()), "text": text}, "Lembrete adicionado.")
 
@@ -143,7 +144,8 @@ def call(params):
     try:
         if not run:
             raise ToolError("Ferramenta desconhecida.")
-        return {"content": [{"type": "text", "text": run(params.get("arguments") or {})}]}
+        args = params.get("arguments")
+        return {"content": [{"type": "text", "text": run(args if isinstance(args, dict) else {})}]}
     except ToolError as e:
         return {"content": [{"type": "text", "text": str(e)}], "isError": True}
 

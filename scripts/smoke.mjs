@@ -389,6 +389,17 @@ check('agente: sobrevive a sair do Canto; ampliar muda a folha', async () => {
   await c.panel.getByRole('button', { name: 'Ampliar agente' }).click()
   await wait(400)
   await shot('agente-ampliado')
+  await c.panel.evaluate(() => window.canto.requestClose())
+  await wait(500)
+  await c.shortcut()
+  await wait(400)
+  assert.ok(await c.panel.evaluate(() => !!document.activeElement.closest('.agent')), 'ampliado recebe o teclado ao abrir')
+  // Ligação derrubada por fora: o Canto religa sozinho.
+  await run('clear; tmux -L canto detach-client; echo religou')
+  await until('religar', async () => (await terminalText()).includes('religou'))
+  await wait(1500)
+  await run('echo digita-$((1+1))')
+  await until('digitar depois de religar', async () => (await terminalText()).includes('digita-2'))
   await c.panel.getByRole('button', { name: 'Voltar ao quadro' }).click()
   await c.panel.getByRole('button', { name: 'Ampliar', exact: true }).click()
   await wait(300)
@@ -446,6 +457,24 @@ check('claude: estados, ferramenta liberada e badge', async () => {
   await state('Pronto')
   await endAgent('claudinho')
 })
+check('nega: escolher No volta para Pronto', async () => {
+  const state = s => until(`estado ${s}`, () => agent().getByRole('img', { name: s, exact: true }).isVisible(), 40000)
+  await createAgent('claudinho', process.env.CLAUDE_DIR, 'claude')
+  await until('claude aberto', async () => (await terminalText()).includes('Claude Code'), 30000)
+  await wait(1500)
+  await c.panel.keyboard.press('Shift+Tab')
+  await until('modo que pergunta', async () => {
+    if (!/(auto mode|accept edits|plan mode|bypass)/.test(await terminalText())) return true
+    await c.panel.keyboard.press('Shift+Tab')
+    await wait(500)
+  })
+  await run('Rode no bash exatamente: sleep 9 && touch negado.txt')
+  await state('Esperando você')
+  await c.panel.keyboard.press('ArrowUp')
+  await c.panel.keyboard.press('Enter')
+  await state('Pronto')
+  await endAgent('claudinho')
+})
 check('seis: terminais abertos juntos', async () => {
   for (let i = 1; i <= 6; i++) await createAgent(`t${i}`, '/tmp', 'terminal')
   await wait(2000)
@@ -463,7 +492,7 @@ let failed = 0
 try {
   c = await launch()
   const part = process.env.PART || 'base' // base | agente | seis | claude
-  for (const [name, fn] of checks.filter(([n]) => (/^(agente|seis|claude):/.exec(n)?.[1] ?? 'base') === part)) {
+  for (const [name, fn] of checks.filter(([n]) => (/^(agente|seis|claude|nega):/.exec(n)?.[1] ?? 'base') === part)) {
     try {
       await fn()
       console.log('ok    ', name)

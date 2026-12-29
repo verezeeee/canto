@@ -40,7 +40,7 @@ test('hooks e mcp apontam para arquivos que existem', () => {
   expect(JSON.parse(readFileSync('resources/wsl/mcp.json', 'utf8')).mcpServers.canto.args[1]).toBe('${CANTO_DIR}/agentes/notas_mcp.py')
 })
 test('sessão abre de verdade, na pasta certa, com o ambiente do agente', () => {
-  const dir = mkdtempSync(join(tmpdir(), "canto $(x) ' "))
+  const dir = mkdtempSync(join(tmpdir(), "canto C#S #(touch PWNED) $(x) ' "))
   const socket = `canto-teste-${process.pid}`
   const tmux = (...a: string[]) => execFileSync('tmux', ['-L', socket, ...a]).toString()
   try {

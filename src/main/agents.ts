@@ -1,13 +1,14 @@
 import { ipcMain, type WebContents } from 'electron'
 import { join } from 'node:path'
-import { badgeAlert, isAgentId, nextState, type Agent, type AgentEvent, type AgentState, type Request } from '../shared/agents'
-import type { Notes, OpenAgent, OpenResult } from '../shared/types'
+import { advance, badgeAlert, isAgentId, type Agent, type Request, type Signal, type Status } from '../shared/agents'
+import type { AttachResult, Notes, OpenAgent, OpenResult } from '../shared/types'
 import { createInbox } from './requests'
 import { createSessions } from './sessions'
 import { cleanName, keyEvent } from './wsl'
 
 const INBOX_MS = 300
 const INTERRUPT_MS = 3000
+const QUIET_MS = 6000
 const ACK_MS = 5000
 
 type Host = {
@@ -22,7 +23,10 @@ const size = (n: unknown, fallback: number) => (Number.isInteger(n) ? Math.min(M
 
 export function setupAgents(host: Host) {
   const agents = new Map<string, Agent>()
+  const statuses = new Map<string, Status>()
   const interrupts = new Map<string, ReturnType<typeof setTimeout>>()
+  const lastSign = new Map<string, number>()
+  let loadedOnce = false
   let unseen = false
   let ackId = 0
 
@@ -32,8 +36,10 @@ export function setupAgents(host: Host) {
   }
   const refresh = () => host.onAlert(badgeAlert([...agents.values()].map(a => a.state), unseen))
 
-  function setState(id: string, state: AgentState): void {
+  function setStatus(id: string, status: Status): void {
     const agent = agents.get(id)
+    const { state } = status
+    if (agent) statuses.set(id, status)
     if (!agent || agent.state === state) return
     agents.set(id, { ...agent, state })
     if (state === 'done' && !host.panelOpen()) unseen = true
@@ -41,22 +47,31 @@ export function setupAgents(host: Host) {
     refresh()
   }
 
-  function event(id: string, e: AgentEvent): void {
-    const agent = agents.get(id)
-    if (!agent) return
+  function signal(id: string, s: Signal): void {
+    const status = statuses.get(id)
+    if (!status) return
     clearTimeout(interrupts.get(id))
-    setState(id, nextState(agent.state, e))
+    // Sem ligação não há tela para observar: o silêncio não diria nada.
+    if (lastSign.has(id)) lastSign.set(id, Date.now())
+    setStatus(id, advance(status, s))
   }
 
   const sessions = createSessions(host.userData, host.scripts, {
-    onData: (id, data) => send('agent-data', id, data),
-    onExit: (id, alive) => (alive ? send('agent-detached', id) : setState(id, 'ended'))
+    onData: (id, data) => {
+      lastSign.set(id, Date.now())
+      send('agent-data', id, data)
+    },
+    onExit: (id, ended) => {
+      lastSign.delete(id)
+      if (ended) setStatus(id, { state: 'ended' })
+      else send('agent-detached', id)
+    }
   })
 
   /** A página é a dona das notas: ela aplica, grava e confirma. */
   function deliver(request: Request): Promise<boolean> {
     if (request.type === 'state') {
-      event(request.agent, request.event)
+      signal(request.agent, request)
       return Promise.resolve(true)
     }
     return new Promise(resolve => {
@@ -73,7 +88,19 @@ export function setupAgents(host: Host) {
   }
 
   const inbox = createInbox(join(host.userData, 'pedidos'), deliver)
-  const poll = setInterval(() => void inbox.drain(), INBOX_MS)
+  const poll = setInterval(() => {
+    // Antes de as notas carregarem ninguém é conhecido, e os avisos se perderiam.
+    if (!loadedOnce) return
+    void inbox.drain()
+    for (const [id, at] of lastSign) if (Date.now() - at > QUIET_MS) signal(id, { event: 'quiet' })
+  }, INBOX_MS)
+
+  /** Sessões que acabaram com o Canto fechado, inclusive as fora do quadro. */
+  async function reconcile(): Promise<void> {
+    await inbox.drain()
+    const ids = agents.size ? await sessions.alive() : null
+    if (ids) for (const id of agents.keys()) if (!ids.has(id)) setStatus(id, { state: 'ended' })
+  }
 
   ipcMain.handle('agent-folders', () => sessions.folders())
 
@@ -85,6 +112,7 @@ export function setupAgents(host: Host) {
     if ('error' in checked) return { ok: false, error: checked.error }
     const agent: Agent = { id: a.id, name, folder: checked.folder, kind: a.kind, state: 'ready' }
     agents.set(agent.id, agent)
+    statuses.set(agent.id, { state: 'ready' })
     sessions.attach(agent, size(cols, 80), size(rows, 24))
     send('agent-state', agent.id, 'ready')
     refresh()
@@ -92,15 +120,17 @@ export function setupAgents(host: Host) {
   })
 
   /** Religa ao que já existe; nunca cria sessão nova. */
-  ipcMain.handle('agent-attach', async (_e, id: string, cols: number, rows: number): Promise<boolean> => {
+  ipcMain.handle('agent-attach', async (_e, id: string, cols: number, rows: number): Promise<AttachResult> => {
     const agent = agents.get(id)
-    if (!agent) return false
-    if (!(await sessions.alive()).has(id)) {
-      setState(id, 'ended')
-      return false
+    if (!agent) return 'ended'
+    const ids = await sessions.alive()
+    if (!ids) return 'unreachable'
+    if (!ids.has(id)) {
+      setStatus(id, { state: 'ended' })
+      return 'ended'
     }
     sessions.attach(agent, size(cols, 80), size(rows, 24))
-    return true
+    return 'ok'
   })
 
   ipcMain.on('agent-write', (_e, id: string, data: string) => {
@@ -109,37 +139,44 @@ export function setupAgents(host: Host) {
     sessions.write(id, data)
     if (agent.kind !== 'claude') return
     const key = keyEvent(data)
-    if (key === 'answered' && agent.state === 'waiting') event(id, key)
+    if (key === 'answered' && agent.state === 'waiting') signal(id, { event: key })
     if (key === 'interrupted') {
       clearTimeout(interrupts.get(id))
-      interrupts.set(id, setTimeout(() => event(id, key), INTERRUPT_MS))
+      interrupts.set(id, setTimeout(() => signal(id, { event: key }), INTERRUPT_MS))
     }
   })
   ipcMain.on('agent-resize', (_e, id: string, cols: number, rows: number) => {
     if (agents.has(id)) sessions.resize(id, size(cols, 80), size(rows, 24))
   })
-  ipcMain.handle('agent-end', async (_e, id: string) => {
-    if (!agents.has(id)) return
-    await sessions.end(id)
+  ipcMain.handle('agent-end', async (_e, id: string): Promise<boolean> => {
+    if (!agents.has(id)) return true
+    if (!(await sessions.end(id))) return false
     clearTimeout(interrupts.get(id))
-    agents.delete(id)
+    for (const map of [agents, statuses, lastSign]) map.delete(id)
     refresh()
+    return true
   })
 
   return {
     /** Notas carregadas do disco: conhece os agentes e o último estado de cada um. */
     loaded(notes: Notes): void {
-      for (const a of notes.agents ?? []) if (isAgentId(a.id) && !agents.has(a.id)) agents.set(a.id, a)
+      for (const a of notes.agents ?? []) {
+        if (!isAgentId(a.id) || agents.has(a.id)) continue
+        agents.set(a.id, a)
+        statuses.set(a.id, { state: a.state })
+      }
       refresh()
+      if (loadedOnce) return
+      loadedOnce = true
+      void reconcile()
     },
     seen(): void {
       unseen = false
       refresh()
     },
-    stop(): Promise<void> {
+    stop(): void {
       clearInterval(poll)
       for (const t of interrupts.values()) clearTimeout(t)
-      return sessions.detachAll()
     }
   }
 }

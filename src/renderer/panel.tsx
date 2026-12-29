@@ -8,6 +8,7 @@ import { Board } from './Board'
 import { ExpandIcon, PinIcon } from './icons'
 import { Reminders } from './Reminders'
 import { createSaver } from './saver'
+import { getTerminal } from './terminals'
 import './theme.css'
 
 const LOAD_FAILED = 'Não consegui ler o arquivo de notas. Saia do Canto pela bandeja e abra de novo.'
@@ -25,6 +26,8 @@ function Panel() {
   const [drawing, setDrawing] = useState<Pick<Activity, 'dragging' | 'editing'>>({ dragging: false, editing: false })
   const input = useRef<HTMLInputElement>(null)
   const wantsFocus = useRef(false)
+  const bigAgent = useRef<string | null>(null)
+  const onBig = useCallback((id: string | null) => void (bigAgent.current = id), [])
   const latest = useRef<Notes | null>(null)
   const [saver] = useState(() => createSaver(window.canto.save, setSaveWarning))
 
@@ -51,7 +54,8 @@ function Panel() {
   const focusField = () => {
     if (!wantsFocus.current || !input.current) return
     wantsFocus.current = false
-    input.current.focus()
+    if (bigAgent.current) getTerminal(bigAgent.current).focus()
+    else input.current.focus()
   }
   useEffect(focusField, [notes])
 
@@ -124,6 +128,7 @@ function Panel() {
             initial={notes.scene}
             agents={notes.agents ?? NO_AGENTS}
             onAgents={changeAgents}
+            onBig={onBig}
             onChange={onScene}
             onActivity={setDrawing}
             pin={

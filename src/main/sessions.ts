@@ -7,8 +7,8 @@ import { attachArgs, cleanFolder, SOCKET, toWsl } from './wsl'
 
 type Handlers = {
   onData(id: string, data: string): void
-  /** `alive` falso: a sessão acabou. Verdadeiro: só a ligação caiu. */
-  onExit(id: string, alive: boolean): void
+  /** `ended` falso: só a ligação caiu, ou não deu para saber. */
+  onExit(id: string, ended: boolean): void
 }
 
 const FILES = /\.(sh|py|json|txt|conf)$/
@@ -40,9 +40,15 @@ export function createSessions(userData: string, scripts: string, on: Handlers) 
     return value
   }
 
-  async function alive(): Promise<Set<string>> {
-    const out = await wsl('tmux', '-L', SOCKET, 'list-sessions', '-F', '#{session_name}')
-    return new Set(out?.split('\n').filter(Boolean))
+  /** Nulo: o WSL não respondeu. Diferente de não haver sessão, que daria o agente por encerrado. */
+  function alive(): Promise<Set<string> | null> {
+    return new Promise(resolve =>
+      execFile('wsl.exe', ['--exec', 'tmux', '-L', SOCKET, 'list-sessions', '-F', '#{session_name}'],
+        { windowsHide: true, timeout: 20_000 }, (error, stdout, stderr) => {
+          if (!error) return resolve(new Set(stdout.split('\n').filter(Boolean)))
+          resolve(/no server running|error connecting/.test(stderr) ? new Set() : null)
+        })
+    )
   }
 
   /**
@@ -74,13 +80,17 @@ export function createSessions(userData: string, scripts: string, on: Handlers) 
     },
 
     attach(agent: Agent, cols: number, rows: number): void {
-      if (links.has(agent.id)) return
+      // Ligação nova a cada página: só assim o tmux redesenha e religa mouse e colagem protegida.
+      const old = links.get(agent.id)
+      links.delete(agent.id)
+      old?.kill()
       const link = pty.spawn('wsl.exe', attachArgs(agent, dir), { name: 'xterm-256color', cols, rows })
       links.set(agent.id, link)
-      link.onData(data => on.onData(agent.id, data))
+      link.onData(data => links.get(agent.id) === link && on.onData(agent.id, data))
       link.onExit(() => {
+        if (links.get(agent.id) !== link) return
         links.delete(agent.id)
-        void alive().then(ids => on.onExit(agent.id, ids.has(agent.id)))
+        void alive().then(ids => on.onExit(agent.id, ids !== null && !ids.has(agent.id)))
       })
       watch()
     },
@@ -95,15 +105,11 @@ export function createSessions(userData: string, scripts: string, on: Handlers) 
       }
     },
 
-    end: (id: string): Promise<unknown> => wsl('tmux', '-L', SOCKET, 'kill-session', '-t', `=${id}`),
-
-    /**
-     * Solta as ligações; as sessões continuam vivas no WSL.
-     * Quem pede é o tmux: matar o wsl.exe daqui trava a saída do app no Windows.
-     */
-    async detachAll(): Promise<void> {
-      await Promise.all([...links.keys()].map(id => wsl('tmux', '-L', SOCKET, 'detach-client', '-s', `=${id}`)))
-      for (let left = 20; links.size && left > 0; left--) await new Promise(r => setTimeout(r, 50))
+    /** Verdadeiro só quando a sessão comprovadamente não existe mais. */
+    async end(id: string): Promise<boolean> {
+      await wsl('tmux', '-L', SOCKET, 'kill-session', '-t', `=${id}`)
+      const ids = await alive()
+      return ids !== null && !ids.has(id)
     }
   }
 }

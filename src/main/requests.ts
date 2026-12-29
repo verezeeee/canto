@@ -8,16 +8,27 @@ export function createInbox(dir: string, deliver: (r: Request) => Promise<boolea
 
   async function run(): Promise<void> {
     const names = (await readdir(dir)).filter(n => n.endsWith('.json')).sort()
+    let notesBlocked = false
     for (const name of names) {
       const file = join(dir, name)
-      const request = parseRequest(await readFile(file, 'utf8'))
-      if (request && !(await deliver(request))) return
-      await rm(file, { force: true })
+      try {
+        const request = parseRequest(await readFile(file, 'utf8'))
+        if (request && request.type !== 'state') {
+          // Pedidos de nota mantêm a ordem entre si; avisos de estado não esperam por eles.
+          if (notesBlocked) continue
+          if (!(await deliver(request))) {
+            notesBlocked = true
+            continue
+          }
+        } else if (request) await deliver(request)
+        await rm(file, { force: true })
+      } catch {
+        // arquivo preso: fica para a próxima passada
+      }
     }
   }
 
   return {
-    /** Erro de leitura (arquivo preso) deixa o resto para a próxima passada. */
     drain(): Promise<void> {
       running ??= run()
         .catch(() => {})

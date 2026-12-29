@@ -23,7 +23,8 @@ export function attachArgs(a: Pick<Agent, 'id' | 'folder' | 'kind'>, dir: string
   const own = `${dir}/agentes`
   return [
     '--cd', a.folder, '--exec', 'tmux', '-L', SOCKET, '-f', `${own}/tmux.conf`,
-    'new-session', '-A', '-s', a.id, '-c', a.folder,
+    'new-session', '-A', '-s', a.id, '-c', a.folder.replaceAll('#', '##'), // o tmux interpreta #(comando) e #S
+   
     '-e', `CANTO_DIR=${dir}`, '-e', `CANTO_AGENT=${a.id}`,
     'sh', `${own}/abrir.sh`, a.kind
   ]

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import type { Agent } from '../shared/agents'
 import { CloseIcon, ExpandIcon } from './icons'
 import { fitFont, gridFor, type Grid } from './scene'
-import { getTerminal, measureCell } from './terminals'
+import { getTerminal, measureCell, onLost, safePaste } from './terminals'
 
 export const STATE_LABEL: Record<Agent['state'], string> = {
   ready: 'Pronto',
@@ -11,6 +11,12 @@ export const STATE_LABEL: Record<Agent['state'], string> = {
   done: 'Terminou',
   ended: 'Encerrado'
 }
+
+/** "Só terminal" não tem trabalho a acompanhar: está aberto ou encerrado. */
+export const stateLabel = (a: Agent): string => (a.kind === 'terminal' && a.state !== 'ended' ? 'Aberto' : STATE_LABEL[a.state])
+
+const RETRIES = 3
+const RETRY_MS = 1000
 
 /** Espaço em volta do terminal dentro da peça, a 100%. */
 const PAD = { x: 20, y: 46 }
@@ -26,7 +32,8 @@ type Props = {
   zoom: number
   big: boolean
   onBig(on: boolean): void
-  onEnd(): void
+  /** Mensagem para mostrar quando não deu para encerrar. */
+  onEnd(): Promise<string | null>
   onReopen(cols: number, rows: number): Promise<string | null>
   onFocus(focused: boolean): void
 }
@@ -36,6 +43,7 @@ export function AgentCard({ agent, box, zoom, big, onBig, onEnd, onReopen, onFoc
   const card = useRef<HTMLElement>(null)
   const [asking, setAsking] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [unlinked, setUnlinked] = useState(false)
   const [bigSize, setBigSize] = useState({ width: 0, height: 0 })
   const { id, state } = agent
   const scale = big ? 1 : zoom
@@ -43,6 +51,7 @@ export function AgentCard({ agent, box, zoom, big, onBig, onEnd, onReopen, onFoc
   const height = big ? bigSize.height : box.height / zoom
   const compact = !big && zoom < COMPACT_ZOOM
   const grid = agentGrid(width, height)
+  const relink = useRef(() => {})
   const gridRef = useRef(grid)
   gridRef.current = grid
 
@@ -63,8 +72,25 @@ export function AgentCard({ agent, box, zoom, big, onBig, onEnd, onReopen, onFoc
     const blur = () => onFocus(false)
     term.textarea?.addEventListener('focus', focus)
     term.textarea?.addEventListener('blur', blur)
-    if (state !== 'ended') void window.canto.agents.attach(id, gridRef.current.cols, gridRef.current.rows)
+    let gone = false
+    const link = async () => {
+      for (let i = 0; i < RETRIES && !gone; i++) {
+        const result = await window.canto.agents.attach(id, gridRef.current.cols, gridRef.current.rows)
+        if (result !== 'unreachable') return setUnlinked(false)
+        await new Promise(r => setTimeout(r, RETRY_MS))
+      }
+      if (!gone) setUnlinked(true)
+    }
+    relink.current = () => void link()
+    const forget = onLost(id, relink.current)
+    const paste = (e: ClipboardEvent) => safePaste(e, id)
+    host.current!.addEventListener('paste', paste, true)
+    const body = host.current!
+    if (state !== 'ended') void link()
     return () => {
+      gone = true
+      forget()
+      body.removeEventListener('paste', paste, true)
       term.textarea?.removeEventListener('focus', focus)
       term.textarea?.removeEventListener('blur', blur)
       onFocus(false)
@@ -89,9 +115,9 @@ export function AgentCard({ agent, box, zoom, big, onBig, onEnd, onReopen, onFoc
   return (
     <article ref={card} className={`agent${big ? ' is-big' : ''}${compact ? ' is-compact' : ''}`} style={style} aria-label={`Agente ${agent.name}`}>
       <header>
-        <span className={`dot dot-${state}`} role="img" aria-label={STATE_LABEL[state]} title={STATE_LABEL[state]} />
+        <span className={`dot dot-${state}`} role="img" aria-label={stateLabel(agent)} title={stateLabel(agent)} />
         <strong>{agent.name}</strong>
-        <span className="agent-folder">{compact ? STATE_LABEL[state] : agent.folder.split('/').pop()}</span>
+        <span className="agent-folder">{compact ? stateLabel(agent) : agent.folder.split('/').pop()}</span>
         {!compact && (
           <span className="agent-actions">
             <button type="button" aria-label={big ? 'Voltar ao quadro' : 'Ampliar agente'} title={big ? 'Voltar ao quadro' : 'Ampliar agente'} onClick={() => onBig(!big)}>
@@ -107,10 +133,22 @@ export function AgentCard({ agent, box, zoom, big, onBig, onEnd, onReopen, onFoc
       {asking ? (
         <div className="agent-notice" role="alertdialog" aria-label={`Encerrar ${agent.name}?`}>
           <p>
-            <strong>Encerrar {agent.name}?</strong> O que ele estiver fazendo para agora.
+            {error ?? (
+              <>
+                <strong>Encerrar {agent.name}?</strong> O que ele estiver fazendo para agora.
+              </>
+            )}
           </p>
-          <button type="button" className="danger" onClick={onEnd}>Encerrar</button>
-          <button type="button" autoFocus onClick={() => setAsking(false)}>Cancelar</button>
+          <button type="button" className="danger" onClick={() => void onEnd().then(setError)}>Encerrar</button>
+          <button type="button" autoFocus onClick={() => {
+            setAsking(false)
+            setError(null)
+          }}>Cancelar</button>
+        </div>
+      ) : state !== 'ended' && unlinked && !compact ? (
+        <div className="agent-notice">
+          <p>Perdi a ligação com o WSL. O agente pode continuar trabalhando.</p>
+          <button type="button" onClick={() => relink.current()}>Reconectar</button>
         </div>
       ) : (
         state === 'ended' && !compact && (

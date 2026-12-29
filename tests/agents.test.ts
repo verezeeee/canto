@@ -1,25 +1,42 @@
 import { expect, test } from 'vitest'
-import { applyRequest, badgeAlert, nextState, parseRequest, type AgentState } from '../src/shared/agents'
+import { advance, applyRequest, badgeAlert, parseRequest, type AgentEvent, type AgentState, type Hook, type Signal, type Status } from '../src/shared/agents'
 import { emptyNotes, type Notes } from '../src/shared/types'
 
-const run = (s: AgentState, ...events: Parameters<typeof nextState>[1][]) => events.reduce(nextState, s)
+const run = (state: AgentState, ...events: (AgentEvent | Signal)[]): AgentState =>
+  events.reduce<Status>((s, e) => advance(s, typeof e === 'string' ? { event: e } : e), { state }).state
+const tool = (event: Hook, tool: string, toolId?: string): Signal => ({ event, tool, toolId })
 
 test('estados seguem os avisos do Claude', () => {
   expect(run('ready', 'UserPromptSubmit')).toBe('working')
-  expect(run('ready', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest')).toBe('waiting')
-  expect(run('waiting', 'PostToolUse')).toBe('working')
+  expect(run('ready', tool('PreToolUse', 'Bash', '1'), tool('PermissionRequest', 'Bash'))).toBe('waiting')
   expect(run('working', 'Stop')).toBe('done')
   expect(run('done', 'UserPromptSubmit')).toBe('working')
-  expect(run('ended', 'SessionStart')).toBe('ready')
 })
-test('responder permissão volta a trabalhar; digitar em outros estados não muda', () => {
-  expect(run('waiting', 'answered')).toBe('working')
+test('ferramenta paralela que termina não apaga a espera', () => {
+  const asked = [tool('PreToolUse', 'Bash', '1'), tool('PermissionRequest', 'Bash')]
+  expect(run('working', ...asked, tool('PreToolUse', 'Read', '2'), tool('PostToolUse', 'Read', '2'))).toBe('waiting')
+  expect(run('working', ...asked, tool('PostToolUse', 'Bash', '9'))).toBe('waiting')
+  expect(run('working', ...asked, tool('PostToolUse', 'Bash', '1'))).toBe('working')
+  expect(run('working', ...asked, 'Stop')).toBe('done')
+})
+test('responder permissão volta a trabalhar; pergunta de várias telas espera até o fim', () => {
+  expect(run('working', tool('PermissionRequest', 'Bash'), 'answered')).toBe('working')
+  const question = [tool('PreToolUse', 'AskUserQuestion', '3'), tool('PermissionRequest', 'AskUserQuestion')]
+  expect(run('working', ...question, 'answered', 'answered')).toBe('waiting')
+  expect(run('working', ...question, 'answered', tool('PostToolUse', 'AskUserQuestion', '3'))).toBe('working')
   expect(run('done', 'answered')).toBe('done')
 })
-test('interrupção só vale para quem estava ativo', () => {
+test('interrupção e silêncio só valem para quem estava ativo', () => {
   expect(run('working', 'interrupted')).toBe('ready')
   expect(run('waiting', 'interrupted')).toBe('ready')
   expect(run('done', 'interrupted')).toBe('done')
+  expect(run('working', 'quiet')).toBe('ready')
+  expect(run('waiting', 'quiet')).toBe('waiting')
+})
+test('aviso atrasado não ressuscita agente encerrado', () => {
+  expect(run('ended', tool('PostToolUse', 'Bash', '1'))).toBe('ended')
+  expect(run('ended', 'Stop')).toBe('ended')
+  expect(run('ended', 'SessionStart')).toBe('ready')
 })
 test('badge: esperando ganha de terminou', () => {
   expect(badgeAlert(['ready', 'working'], true)).toBeNull()
@@ -52,4 +69,9 @@ test('pedido malformado é recusado', () => {
     expect(parseRequest(bad), bad).toBeNull()
   }
   expect(parseRequest('{"type":"state","event":"Stop","agent":"agente-01"}')).toEqual({ type: 'state', event: 'Stop', agent: 'agente-01' })
+})
+test('aviso de estado aceita ferramenta e recusa campo estranho', () => {
+  const base = { type: 'state', event: 'PreToolUse', agent: 'agente-01' }
+  expect(parseRequest(JSON.stringify({ ...base, tool: 'Bash', toolId: 'toolu_1' }))).toEqual({ ...base, tool: 'Bash', toolId: 'toolu_1' })
+  expect(parseRequest(JSON.stringify({ ...base, tool: '', toolId: 5 }))).toEqual(base)
 })

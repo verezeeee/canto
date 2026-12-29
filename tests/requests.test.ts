@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -47,4 +47,20 @@ test('chamadas simultâneas não entregam duas vezes', async () => {
   const inbox = createInbox(dir, async () => (n++, await new Promise(r => setTimeout(r, 20)), true))
   await Promise.all([inbox.drain(), inbox.drain(), inbox.drain()])
   expect(n).toBe(1)
+})
+const state = (event: string) => ({ type: 'state', event, agent: 'agente-01' })
+test('nota sem confirmação não segura os avisos de estado', async () => {
+  await put('001.json', add('a'))
+  await put('002.json', state('Stop'))
+  await put('003.json', add('b'))
+  const seen: string[] = []
+  await createInbox(dir, async r => (seen.push(r.type === 'state' ? r.event : r.id), r.type === 'state')).drain()
+  expect(seen).toEqual(['a', 'Stop'])
+  expect(await readdir(dir)).toEqual(['001.json', '003.json'])
+})
+test('arquivo ilegível não segura os outros', async () => {
+  await mkdir(join(dir, '001.json'))
+  await put('002.json', state('Stop'))
+  await createInbox(dir, async () => true).drain()
+  expect(await readdir(dir)).toEqual(['001.json'])
 })

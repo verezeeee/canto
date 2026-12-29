@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Agent, AgentKind } from '../shared/agents'
-import { STATE_LABEL } from './AgentCard'
+import { stateLabel } from './AgentCard'
 
 type Props = {
   away: Agent[]
@@ -56,7 +56,7 @@ export function AgentMenu({ away, onCreate, onShow, onClose }: Props) {
           <ul>
             {away.map(a => (
               <li key={a.id}>
-                <span className={`dot dot-${a.state}`} role="img" aria-label={STATE_LABEL[a.state]} />
+                <span className={`dot dot-${a.state}`} role="img" aria-label={stateLabel(a)} />
                 <span>{a.name}</span>
                 <button type="button" onClick={() => onShow(a.id)}>Pôr no quadro</button>
               </li>

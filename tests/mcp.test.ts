@@ -76,8 +76,14 @@ test('concluir recusa id desconhecido e texto vazio é erro', async () => {
   expect(parseRequest((await requests())[0])).toEqual({ type: 'complete', id: 'r1', agent: 'agente-01' })
 })
 test('aviso de estado gera pedido válido e não atrapalha o Claude', async () => {
-  const out = execFileSync('sh', ['resources/wsl/estado.sh', 'Stop'], { input: '{"x":1}', env: { ...process.env, CANTO_DIR: dir, CANTO_AGENT: 'agente-01' } })
+  const out = execFileSync('sh', ['resources/wsl/estado.sh', 'Stop'], { input: '{"tool_name":"Bash","tool_input":{"command":"echo \\"tool_use_id\\":\\"falso\\""},"tool_use_id":"toolu_1"}', env: { ...process.env, CANTO_DIR: dir, CANTO_AGENT: 'agente-01' } })
   expect(out.toString()).toBe('')
-  expect(parseRequest((await requests())[0])).toEqual({ type: 'state', event: 'Stop', agent: 'agente-01' })
+  expect(parseRequest((await requests())[0])).toEqual({ type: 'state', event: 'Stop', agent: 'agente-01', tool: 'Bash', toolId: 'toolu_1' })
   execFileSync('sh', ['resources/wsl/estado.sh', 'Stop'], { input: '', env: { ...process.env, CANTO_DIR: '/nao/existe', CANTO_AGENT: 'agente-01' } })
+})
+test('entrada estranha vira erro, não lembrete nem queda', async () => {
+  for (const args of [{ texto: null }, { texto: 5 }, { texto: '😀'.repeat(1001) }, 'x', []]) {
+    expect((await tool('adicionar_lembrete', args as never)).isError, JSON.stringify(args).slice(0, 30)).toBe(true)
+  }
+  expect(await requests()).toEqual([])
 })

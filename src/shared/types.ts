@@ -24,15 +24,17 @@ export type Activity = { pinned: boolean; dragging: boolean; editing: boolean }
 
 export type OpenAgent = Pick<Agent, 'id' | 'name' | 'folder' | 'kind'>
 export type OpenResult = { ok: true; agent: Agent } | { ok: false; error: string }
+export type AttachResult = 'ok' | 'ended' | 'unreachable'
 export type BadgeInfo = { count: number; alert: 'waiting' | 'done' | null }
 
 export type AgentsApi = {
   folders(): Promise<string[]>
   open(a: OpenAgent, cols: number, rows: number): Promise<OpenResult>
-  attach(id: string, cols: number, rows: number): Promise<boolean>
+  attach(id: string, cols: number, rows: number): Promise<AttachResult>
   write(id: string, data: string): void
   resize(id: string, cols: number, rows: number): void
-  end(id: string): Promise<void>
+  /** Falso: não deu para confirmar que acabou. */
+  end(id: string): Promise<boolean>
   onData(cb: (id: string, data: string) => void): void
   onState(cb: (id: string, state: AgentState) => void): void
   onDetached(cb: (id: string) => void): void

@@ -36,6 +36,8 @@ type Props = {
   onChange(scene: Scene): void
   onActivity(a: Pick<Activity, 'dragging' | 'editing'>): void
   pin: ReactNode
+  /** Agente ampliado sobre a folha: é ele que recebe o teclado ao abrir. */
+  onBig(agentId: string | null): void
 }
 
 function initialData(scene: Scene): ExcalidrawProps['initialData'] {
@@ -59,7 +61,7 @@ function initialData(scene: Scene): ExcalidrawProps['initialData'] {
   return { ...data, scrollToContent: false }
 }
 
-function BoardView({ initial, agents, onAgents, onChange, onActivity, pin }: Props) {
+function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig }: Props) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
   const [data] = useState(() => initialData(initial))
   const [tool, setTool] = useState<string>('selection')
@@ -70,6 +72,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin }: Pro
   const [frames, setFrames] = useState<Frame[]>(() => agentFrames(initial.elements as never, new Set(agents.map(a => a.id))))
   const [inTerminal, setInTerminal] = useState(false)
   const [big, setBig] = useState<string | null>(null)
+  useEffect(() => onBig(big), [big, onBig])
   const [menu, setMenu] = useState(false)
   const known = useRef(new Set<string>())
   known.current = new Set(agents.map(a => a.id))
@@ -137,7 +140,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin }: Pro
   }
 
   const end = async (frame: Frame) => {
-    await window.canto.agents.end(frame.agentId)
+    if (!(await window.canto.agents.end(frame.agentId))) return 'Não consegui confirmar que ele parou. Tente de novo.'
     setBig(null)
     setInTerminal(false)
     onAgents(list => list.filter(a => a.id !== frame.agentId))
@@ -146,6 +149,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin }: Pro
     api!.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER })
     refreshFrames(elements)
     dropTerminal(frame.agentId)
+    return null
   }
 
   const handleChange: ExcalidrawProps['onChange'] = (elements, state, files) => {
@@ -259,7 +263,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin }: Pro
               zoom={view.zoom}
               big={big === agent.id}
               onBig={on => setBig(on ? agent.id : null)}
-              onEnd={() => void end(f)}
+              onEnd={() => end(f)}
               onReopen={(cols, rows) => open(agent, cols, rows)}
               onFocus={setInTerminal}
             />

@@ -13,7 +13,6 @@ import { createStore } from './store'
 const POLL_MS = 50
 const FOLD_MS = 180
 const FLUSH_LIMIT_MS = 1000
-const DETACH_LIMIT_MS = 3000
 const SHORTCUT = 'Control+Alt+N'
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -305,9 +304,9 @@ function start(): void {
       clearTimeout(hiding)
       badge.hide()
       panel.hide()
-      await Promise.race([agents?.stop(), new Promise(r => setTimeout(r, DETACH_LIMIT_MS))])
+      agents?.stop()
       tray.destroy()
-      // Tudo já foi gravado. quit() esperaria as threads do terminal, que podem não terminar.
+      // Tudo já foi gravado. As sessões seguem no WSL; quit() esperaria as threads do terminal, que podem não terminar.
       app.exit(0)
     })
   })

@@ -11,6 +11,7 @@ const THEME = {
 
 /** Um terminal por agente, fora do React: guarda a tela mesmo com a peça fora do quadro. */
 const terminals = new Map<string, Terminal>()
+const dropped = new Set<string>()
 
 function copyFromTmux(data: string): boolean {
   const body = data.slice(data.indexOf(';') + 1)
@@ -51,12 +52,14 @@ export function getTerminal(id: string): Terminal {
     return true
   })
   terminals.set(id, term)
+  dropped.delete(id)
   return term
 }
 
 export function dropTerminal(id: string): void {
   terminals.get(id)?.dispose()
   terminals.delete(id)
+  dropped.add(id)
 }
 
 let cell: Cell | null = null
@@ -72,4 +75,23 @@ export function measureCell(): Cell {
   return cell
 }
 
-window.canto.agents.onData((id, data) => getTerminal(id).write(data))
+/** Texto copiado com ESC embutido sairia da colagem protegida e poderia executar comandos. */
+export function safePaste(e: ClipboardEvent, id: string): void {
+  const text = e.clipboardData?.getData('text') ?? ''
+  if (!text.includes('\x1b')) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  getTerminal(id).paste(text.replaceAll('\x1b', ''))
+}
+
+const lost = new Map<string, () => void>()
+/** Avisa quando a ligação com a sessão cai. Devolve como cancelar. */
+export function onLost(id: string, cb: () => void): () => void {
+  lost.set(id, cb)
+  return () => void (lost.get(id) === cb && lost.delete(id))
+}
+
+window.canto.agents.onDetached(id => lost.get(id)?.())
+window.canto.agents.onData((id, data) => {
+  if (!dropped.has(id)) getTerminal(id).write(data)
+})
