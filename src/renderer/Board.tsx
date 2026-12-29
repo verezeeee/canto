@@ -116,6 +116,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
   const [hovered, setHovered] = useState<string | null>(null)
   const [writing, setWriting] = useState<string | null>(null)
   const [pull, setPull] = useState<Pull | null>(null)
+  const pulling = pull !== null
   const isWriting = stickies.some(s => s.id === writing) // apagar a nota aberta não pode prender o painel
   const [inTerminal, setInTerminal] = useState(false)
   const [big, setBig] = useState<string | null>(null)
@@ -124,11 +125,12 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
   const known = useRef(new Set<string>())
   known.current = new Set(agents.map(a => a.id))
 
-  useEffect(() => onActivity({ dragging, editing: editing || inTerminal || menu || isWriting }), [dragging, editing, inTerminal, menu, isWriting, onActivity])
+  useEffect(() => onActivity({ dragging, editing: editing || inTerminal || menu || isWriting || pulling }), [dragging, editing, inTerminal, menu, isWriting, pulling, onActivity])
 
   useEffect(() => {
     const down = () => setDragging(true)
-    const up = () => setDragging(false)
+    // Na captura chega também o blur de cada botão; só o da janela encerra o arrasto.
+    const up = (e: Event) => (e.type !== 'blur' || e.target === window) && setDragging(false)
     window.addEventListener('pointerdown', down, true)
     for (const e of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(e, up, true)
     return () => {
@@ -169,7 +171,23 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
     refreshFrames(elements)
   }
 
-  const setText = (note: Sticky, text: string) =>
+  /** Nota como estava antes de escrever. */
+  const before = useRef<Elements[number] | null>(null)
+  /**
+   * Faz da escrita um passo do desfazer. Durante a digitação o histórico do Excalidraw não a vê; sem isto, apagar a
+   * nota e desfazer a traria sem o texto. Ele só registra a mudança se antes voltar ao estado que conhece.
+   */
+  const commitText = () => {
+    const old = before.current
+    before.current = null
+    if (!old || !api) return
+    const final = api.getSceneElementsIncludingDeleted() as Elements
+    api.updateScene({ elements: final.map(e => (e.id === old.id ? old : e)), captureUpdate: CaptureUpdateAction.EVENTUALLY })
+    apply(final.map(e => (e.id === old.id ? revised(e, {}) : e)), CaptureUpdateAction.IMMEDIATELY)
+  }
+
+  const setText = (note: Sticky, text: string) => {
+    before.current ??= (api!.getSceneElementsIncludingDeleted() as Elements).find(e => e.id === note.id) ?? null
     apply(
       change(note.id, e => ({
         customData: { ...e.customData, text },
@@ -177,6 +195,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
       })),
       CaptureUpdateAction.EVENTUALLY
     )
+  }
 
   const setLink = (noteId: string, agentId: string, on: boolean) =>
     apply(
@@ -440,6 +459,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
             onText={text => setText(note, text)}
             onDone={byKey => {
               setWriting(null)
+              commitText()
               if (byKey) focusCanvas()
             }}
           />
@@ -469,7 +489,11 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
           )
         })}
       </div>
-      <svg className="cords" aria-label="Ligações">
+      <svg
+        className="cords"
+        aria-label="Ligações"
+        onWheel={e => document.querySelector('canvas.interactive')?.dispatchEvent(new WheelEvent('wheel', e.nativeEvent))}
+      >
         <g transform={`scale(${view.zoom}) translate(${view.scrollX} ${view.scrollY})`}>
           {stickies.flatMap(note =>
             frames
@@ -515,6 +539,11 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
           onPointerUp={release}
           onPointerCancel={() => setPull(null)}
           onKeyDown={e => {
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              setPull(null)
+              focusCanvas()
+            }
             if (e.key !== 'Enter' && e.key !== ' ') return
             e.preventDefault()
             setLink(handleNote.id, handleTarget!.agentId, true)
@@ -526,6 +555,15 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
       <div
         className="canvas"
         style={grid}
+        onPointerDownCapture={e => {
+          // Texto criado ali ficaria escondido embaixo da nota.
+          const note = tool === 'text' && stickyAt(toBoard(e))
+          if (!note) return
+          e.preventDefault()
+          e.stopPropagation()
+          api?.setActiveTool({ type: 'selection' })
+          setWriting(note.id)
+        }}
         onPointerMove={e => !e.buttons && setHovered(stickyAt(toBoard(e), HOVER_MARGIN / view.zoom)?.id ?? null)}
         onKeyDownCapture={onKeyDownCapture}
         onDoubleClickCapture={e => {

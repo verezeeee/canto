@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, type CSSProperties } from 'react'
 import type { Rect, Sticky } from './scene'
 
 type Props = {
@@ -18,6 +18,8 @@ export function StickyCard({ note, box, zoom, editing, onText, onDone }: Props) 
     field.current.focus({ preventScroll: true })
     field.current.setSelectionRange(field.current.value.length, field.current.value.length)
   }, [editing])
+
+  const clipped = useMemo(() => stickyHeight(note.text, note.width, note.by) > note.height + 1, [note.text, note.width, note.height, note.by])
 
   return (
     <article
@@ -44,14 +46,15 @@ export function StickyCard({ note, box, zoom, editing, onText, onDone }: Props) 
           }}
         />
       ) : (
-        <div className="sticky-text">{note.text}</div>
+        <div className={clipped ? 'sticky-text is-clipped' : 'sticky-text'}>{note.text}</div>
       )}
       {note.by && <small>por {note.by}</small>}
     </article>
   )
 }
 
-const MAX_TEXT = 2000
+/** O que cabe em um envio ao Claude; ver MAX_CONTEXT em notas_mcp.py. */
+const MAX_TEXT = 8000
 
 let ruler: HTMLElement | null = null
 /** Altura que a nota precisa para mostrar o texto inteiro, a 100%. */
