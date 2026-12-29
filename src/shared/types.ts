@@ -1,4 +1,7 @@
-export type Reminder = { id: string; text: string; done: boolean }
+import type { Agent } from './agents'
+
+/** `by`: nome do agente que criou. */
+export type Reminder = { id: string; text: string; done: boolean; by?: string }
 
 export type Scene = {
   elements: unknown[]
@@ -6,7 +9,8 @@ export type Scene = {
   files: Record<string, unknown>
 }
 
-export type Notes = { version: 1; reminders: Reminder[]; scene: Scene }
+/** `agents` não existe em notas gravadas até a 0.2.0. */
+export type Notes = { version: 1; reminders: Reminder[]; scene: Scene; agents?: Agent[] }
 export type LoadResult = { notes: Notes; warning: string | null }
 export type SaveResult = { ok: true } | { ok: false; warning: string }
 
