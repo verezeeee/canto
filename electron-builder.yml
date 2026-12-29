@@ -1,0 +1,19 @@
+appId: local.canto
+productName: Canto
+directories:
+  output: dist
+files:
+  - out/**
+  - resources/**
+  - package.json
+  - '!node_modules/**'
+npmRebuild: false
+publish: null
+win:
+  target: nsis
+  icon: resources/icon.png
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+  artifactName: canto-${version}-instalador.exe

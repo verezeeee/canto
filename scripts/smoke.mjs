@@ -12,7 +12,10 @@ const saved = () => JSON.parse(readFileSync(join(profile, 'notas.json'), 'utf8')
 const consoleErrors = []
 
 async function launch() {
-  const app = await _electron.launch({ args: ['.', `--user-data-dir=${profile}`] })
+  const app = await _electron.launch({
+    executablePath: process.env.CANTO_EXE, // vazio: usa o electron do projeto
+    args: [...(process.env.CANTO_EXE ? [] : ['.']), `--user-data-dir=${profile}`]
+  })
   await app.evaluate(({ screen }) => {
     globalThis.mouse = { x: 5, y: 5 }
     screen.getCursorScreenPoint = () => globalThis.mouse
@@ -200,6 +203,9 @@ try {
       console.log('FALHOU', name, '\n', e.message)
     }
   }
+  const memory = await c.app.evaluate(({ app }) =>
+    app.getAppMetrics().reduce((sum, m) => sum + m.memory.privateBytes, 0))
+  console.log(`memória privada: ${Math.round(memory / 1024)} MB`)
   if (consoleErrors.length) {
     failed++
     console.log('FALHOU console limpo\n', consoleErrors.join('\n '))
