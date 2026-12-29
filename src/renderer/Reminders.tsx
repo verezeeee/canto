@@ -41,7 +41,13 @@ export function Reminders({ list, onChange, onDraft, inputRef }: Props) {
   }
 
   return (
-    <section className="reminders" aria-label="Lembretes">
+    <section
+      className="reminders"
+      aria-label="Lembretes"
+      onClick={e => {
+        if (!(e.target as HTMLElement).closest('label, button, input')) inputRef.current?.focus()
+      }}
+    >
       <input
         ref={inputRef}
         className="reminders-input"

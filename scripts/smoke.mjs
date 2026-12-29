@@ -80,7 +80,7 @@ check('lembrete grava e atualiza o contador', async () => {
   await c.panel.keyboard.press('Enter')
   await wait(900)
   assert.equal(saved().reminders[0].text, 'ligar para João')
-  assert.equal(await c.badge.locator('.fold').innerText(), '1')
+  assert.equal(await c.badge.locator('.mini').innerText(), '1')
 })
 check('Esc fecha, e o mouse parado no canto não reabre', async () => {
   await c.overBadge()
@@ -94,7 +94,7 @@ check('desenha caixas e seta que acompanha a caixa', async () => {
   await c.shortcut()
   await wait(400)
   const p = c.panel
-  const box = await p.locator('.canvas').boundingBox()
+  const box = await p.locator('.board').boundingBox()
   const drag = async (x1, y1, x2, y2) => {
     await p.mouse.move(box.x + x1, box.y + y1)
     await p.mouse.down()
@@ -122,6 +122,8 @@ check('desenha caixas e seta que acompanha a caixa', async () => {
   await wait(800)
   const kinds = () => saved().scene.elements.map(e => e.type)
   assert.deepEqual(kinds().sort(), ['arrow', 'diamond', 'rectangle', 'text'])
+  const rect = saved().scene.elements.find(e => e.type === 'rectangle')
+  assert.ok(Math.abs(rect.x - 60) < 2 && Math.abs(rect.y - 150) < 2, `desenho fora do cursor: ${rect.x}, ${rect.y}`)
   const arrow = () => saved().scene.elements.find(e => e.type === 'arrow')
   assert.ok(arrow().startBinding && arrow().endBinding, 'seta presa nas duas pontas')
   const before = arrow().y + arrow().points[0][1]
@@ -134,7 +136,7 @@ check('desenha caixas e seta que acompanha a caixa', async () => {
   assert.ok(Math.abs(arrow().y + arrow().points[0][1] - before) < 1, 'Ctrl+Z desfaz')
 })
 check('arrasto para fora não fecha; alfinete segura; soltar fecha', async () => {
-  const box = await c.panel.locator('.canvas').boundingBox()
+  const box = await c.panel.locator('.board').boundingBox()
   await c.overBadge()
   await wait(100)
   await c.panel.getByRole('button', { name: 'Lápis' }).click()
@@ -180,7 +182,7 @@ check('Ctrl+R não recarrega e atalhos do Excalidraw não travam o quadro', asyn
   })
   await wait(500)
   assert.equal(await c.panel.evaluate(() => window.alive), true, 'página recarregou')
-  const box = await c.panel.locator('.canvas').boundingBox()
+  const box = await c.panel.locator('.board').boundingBox()
   await c.panel.getByRole('button', { name: 'Selecionar' }).click()
   await c.panel.keyboard.press('Alt+r')
   await c.panel.keyboard.press('Shift+?')
@@ -245,6 +247,10 @@ check('sair grava o que estava pendente e reabrir mostra', async () => {
   c = await launch()
   assert.equal(await c.panel.locator('.reminders li').count(), 3)
   assert.ok(saved().scene.elements.length >= 4)
+  assert.equal(saved().scene.appState.scrollX, 0, 'reabrir não desloca o desenho')
+  await c.shortcut()
+  await wait(500)
+  await shot('reaberto')
   if (shots) await c.badge.screenshot({ path: join(shots, 'badge.png'), omitBackground: true })
 })
 

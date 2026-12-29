@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import type { ToolType } from './scene'
 
 const svg = (children: ReactNode) => (
-  <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6"
+  <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5"
     strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
     {children}
   </svg>
@@ -20,3 +20,4 @@ export const ICONS: Record<ToolType, ReactNode> = {
 }
 
 export const PinIcon = () => svg(<path d="M7 3h6M8 3v5l-2.5 3h9L12 8V3M10 11v6" />)
+export const NoteIcon = () => svg(<path d="M5 7h10M5 11h10M5 15h5" />)

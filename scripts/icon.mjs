@@ -1,17 +1,18 @@
-// Gera resources/icon.png (256) e resources/tray.png (32): a dobra da folha.
+// Gera resources/icon.png (256) e resources/tray.png (32): a nota do badge.
 import { writeFileSync } from 'node:fs'
 import { crc32, deflateSync } from 'node:zlib'
 
-const PAPER = [0xe3, 0xec, 0xdc], FOLD = [0x8f, 0xb0, 0x7f], INK = [0x1d, 0x2b, 0x4a]
+const NOTE = [0xd9, 0xeb, 0xcf], INK = [0x1f, 0x3a, 0x1b]
+const LINES = [[0.36, 0.7], [0.5, 0.7], [0.64, 0.52]] // altura e fim de cada linha
 
 function color(x, y) {
-  // Folha com o canto inferior direito dobrado sobre si.
-  if (x < 0.08 || y < 0.08 || x > 0.92 || y > 0.92) return null
-  if (x + y > 1.34) return null
-  if (x + y > 1.29) return INK
-  if (x > 0.42 && y > 0.42) return FOLD
-  if (x < 0.14 || y < 0.14 || x > 0.86 || y > 0.86) return INK
-  return PAPER
+  // Nota de cantos arredondados com três linhas escritas.
+  const [m, r] = [0.06, 0.24]
+  const dx = Math.max(m + r - x, x - (1 - m - r), 0)
+  const dy = Math.max(m + r - y, y - (1 - m - r), 0)
+  if (Math.hypot(dx, dy) > r) return null
+  const written = LINES.some(([ly, end]) => Math.hypot(x - Math.min(Math.max(x, 0.3), end), y - ly) < 0.038)
+  return written ? INK : NOTE
 }
 
 function png(size) {

@@ -1,113 +1,147 @@
-@import '@fontsource-variable/schibsted-grotesk';
+@import '@fontsource-variable/geist';
 
 :root {
-  --paper: #e3ecdc;
-  --grid: #c6d6bc;
-  --fold: #8fb07f;
-  --ink: #1d2b4a;
-  --graphite: #5c6675;
-  --red: #b92f45;
-  --fold-size: 28px;
-  font: 400 15px/1.4 'Schibsted Grotesk Variable', sans-serif;
+  --sheet: #fdfdfd;
+  --grid: #f0f0f1;
+  --line: #e6e6e8;
+  --ink: #1d1d1f;
+  --muted: #6e6e73;
+  --note: #d9ebcf;
+  --note-ink: #1f3a1b;
+  --note-muted: #4b6644;
+  --active: #2563eb;
+  --active-wash: #ebf1fe;
+  --red: #b42318;
+  --float: 0 0 0 1px rgb(0 0 0 / 0.05), 0 1px 2px rgb(0 0 0 / 0.05), 0 6px 16px rgb(0 0 0 / 0.07);
+  font: 400 14px/1.45 'Geist Variable', system-ui, sans-serif;
+  letter-spacing: -0.005em;
   color: var(--ink);
 }
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; background: transparent; overflow: hidden; }
-button, input { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+button, input { font: inherit; letter-spacing: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
 
-/* Badge: o canto da folha, dobrado sobre a tela */
-.fold {
+/* Badge: miniatura da nota de lembretes */
+.mini {
   position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  padding: 0 7px 5px;
-  background: linear-gradient(135deg, transparent 50%, var(--ink) 50%, var(--ink) calc(50% + 1.5px), var(--fold) calc(50% + 1.5px));
-  font-weight: 700;
-  font-size: 17px;
-  line-height: 1;
+  right: 10px;
+  bottom: 10px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--note);
+  color: var(--note-ink);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 2px 7px rgb(0 0 0 / 0.2);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   user-select: none;
   cursor: default;
 }
 
-/* Painel: a folha se desdobra a partir do mesmo canto */
+/* Painel: cresce a partir do badge */
 .sheet {
-  position: relative;
+  position: absolute;
+  inset: 24px 16px 16px 24px;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  background: var(--paper);
-  border: 1.5px solid var(--ink);
-  /* Triângulo que cresce: a diagonal varre do canto até o lado oposto */
-  clip-path: polygon(100% calc(100% - 56px), 100% 100%, calc(100% - 56px) 100%);
-  transition: clip-path 180ms cubic-bezier(0.3, 0, 0.2, 1);
+  overflow: hidden;
+  background: var(--sheet);
+  border-radius: 18px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.09), 0 4px 18px rgb(0 0 0 / 0.16);
+  /* Sem transform: escala faria o Excalidraw medir a posição errada e desenhar fora do cursor. */
+  opacity: 0;
+  clip-path: inset(75% 0 0 80% round 18px);
+  transition: opacity 120ms ease-out, clip-path 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.sheet.is-open { clip-path: polygon(100% -102%, 100% 100%, -102% 100%); }
+.sheet.is-open { opacity: 1; clip-path: inset(-24px -16px -16px -24px round 18px); }
 
-.corner {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: var(--fold-size);
-  height: var(--fold-size);
-  background: linear-gradient(135deg, transparent 50%, var(--ink) 50%, var(--ink) calc(50% + 1.5px), var(--fold) calc(50% + 1.5px));
-  pointer-events: none;
-  z-index: 10;
+.warning { margin: 0; padding: 9px 18px; color: var(--red); font-weight: 500; border-bottom: 1px solid var(--line); }
+.columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 264px 1fr; }
+
+/* Lembretes: a única cor da folha */
+.reminders {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  z-index: 5;
+  max-height: calc(100% - 24px);
+  margin: 12px 0 0 12px;
+  padding-bottom: 8px;
+  border-radius: 12px;
+  background: var(--note);
+  color: var(--note-ink);
+  box-shadow: var(--float);
+  cursor: text;
 }
-
-.warning { margin: 0; padding: 8px 16px; color: var(--red); font-weight: 600; border-bottom: 1.5px solid var(--red); }
-.columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px 1fr; }
-
-/* Lembretes */
-.reminders { display: flex; flex-direction: column; min-height: 0; border-right: 1.5px solid var(--grid); }
 .reminders-input {
-  height: 48px;
+  flex: none;
+  height: 46px;
   padding: 0 16px;
   border: 0;
-  border-bottom: 1.5px solid var(--ink);
+  border-radius: 12px;
   background: transparent;
   font-weight: 500;
+  caret-color: var(--active);
 }
-.reminders-input::placeholder { color: var(--graphite); opacity: 1; }
-.reminders-input:focus-visible { outline-offset: -3px; }
-.reminders-empty { margin: 14px 16px; color: var(--graphite); }
-.reminders-list { flex: 1; margin: 0; padding: 8px 0; list-style: none; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--fold) transparent; }
-.reminders-list label { display: flex; gap: 10px; padding: 6px 16px; cursor: pointer; }
+.reminders-input::placeholder { color: var(--note-muted); opacity: 1; }
+.reminders-input:focus-visible { outline: none; }
+.reminders:has(.reminders-input:focus-visible) { box-shadow: 0 0 0 1.5px var(--note-muted), var(--float); }
+.reminders-empty { margin: 2px 16px; color: var(--note-muted); }
+.reminders-list { flex: 0 1 auto; min-height: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(31 58 27 / 0.25) transparent; }
+.reminders-list label { display: flex; gap: 10px; padding: 5px 16px; cursor: pointer; }
 .reminders-list span { min-width: 0; overflow-wrap: anywhere; }
-.reminders-list input { flex: none; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--ink); }
-.reminders-list .is-done { color: var(--graphite); text-decoration: line-through; }
-.reminders-clear {
-  align-self: flex-start;
-  margin: 6px 8px 10px;
-  padding: 5px 8px;
-  border: 0;
-  background: none;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.reminders-list input {
+  appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  border: 1.5px solid var(--note-muted);
+  border-radius: 5px;
   cursor: pointer;
 }
+.reminders-list input:checked {
+  border-color: var(--note-ink);
+  background: var(--note-ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23d9ebcf' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8.4l2.7 2.7L12 5.5'/%3E%3C/svg%3E") center / 14px no-repeat;
+}
+.reminders-list .is-done { color: var(--note-muted); text-decoration: line-through; }
+.reminders-clear {
+  align-self: flex-start;
+  flex: none;
+  margin: 4px 8px 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--note-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.reminders-clear:hover { background: rgb(31 58 27 / 0.08); color: var(--note-ink); }
 
-/* Desenho */
-.board { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.toolbar { display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 8px; border-bottom: 1.5px solid var(--ink); }
-.tool { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; }
-.tool:hover { background: var(--grid); }
-.tool[aria-pressed='true'] { background: var(--ink); color: var(--paper); }
-.tool-eraser[aria-pressed='true'] { background: var(--red); }
-.tool-pin { margin-left: auto; }
+/* Desenho: o quadro ocupa tudo, os controles flutuam */
+.board { position: relative; min-width: 0; min-height: 0; }
 .canvas {
-  flex: 1;
-  min-height: 0;
+  position: absolute;
+  inset: 0 0 0 -264px; /* passa por baixo da nota; ver NOTE_WIDTH em Board.tsx */
   background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
 }
 .canvas .excalidraw :is(.layer-ui__wrapper, .FixedSideContainer, .App-bottom-bar, .mobile-misc-tools-container) {
   display: none;
 }
 .canvas .excalidraw, .canvas .excalidraw-container { background: transparent; }
+
+.toolbar, .tool-pin { position: absolute; top: 12px; z-index: 5; background: #fff; box-shadow: var(--float); }
+.toolbar { left: 50%; display: flex; gap: 2px; padding: 4px; border-radius: 999px; transform: translateX(-50%); }
+.tool { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: none; cursor: pointer; }
+.tool:hover { background: #f3f3f4; }
+.tool[aria-pressed='true'] { background: var(--active-wash); color: var(--active); }
+.tool-pin { right: 12px; width: 40px; height: 40px; background: #fff; }
 
 @media (prefers-reduced-motion: reduce) {
   .sheet { transition: none; }

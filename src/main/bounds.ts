@@ -1,7 +1,8 @@
 export type Rect = { x: number; y: number; width: number; height: number }
 
 const BADGE = 56
-const PANEL = { width: 960, height: 600 }
+/** Folha de 960 x 600 mais a margem transparente onde cai a sombra. */
+const PANEL = { width: 1000, height: 640 }
 
 function anchor(wa: Rect, width: number, height: number): Rect {
   const w = Math.min(width, wa.width)

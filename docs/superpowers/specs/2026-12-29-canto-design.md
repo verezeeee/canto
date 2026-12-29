@@ -57,34 +57,16 @@ lembretes rápidos e desenho de fluxos.
 - Escrita em arquivo temporário e troca atômica. Uma cópia por dia, 7 dias.
 - Arquivo corrompido: preserva o original, abre a última cópia boa e avisa no painel.
 
-## Visual (proposta)
+## Visual (revisto em 2026-12-29, a pedido do usuário)
 
-Ideia central: **a dobra da folha**. O badge não é bolinha: é o canto dobrado de uma folha
-que está atrás da tela. Hover desdobra a folha a partir desse canto; fechar dobra de volta.
-Toda a ousadia fica aqui, o resto é quieto.
+Referência: https://www.themaestri.app/pt-br. Quadro branco com grade quase invisível, controles em
+pílulas flutuantes, sombra suave. Substitui a ideia da folha dobrada.
 
-Fechado:
-
-              ◢|
-            ◢ 3|   número = lembretes abertos
-    ───────────┘
-
-Aberto (cerca de 960 x 600, limitado à área útil da tela):
-
-    ┌───────────────┬──────────────────────────────────┐
-    │ Novo lembrete │ ferramentas              alfinete│
-    │ ☐ ligar X     │                                  │
-    │ ☐ rever PR    │   [Pedido] ──> [Datasul]         │
-    │ ☑ deploy      │                                  │
-    │ Limpar feitos │                                 ◢│
-    └───────────────┴──────────────────────────────────┘
-
-- Material: bloco de cálculo de engenharia, papel verde pálido com quadriculado leve no desenho.
-- Cores: papel `#E3ECDC`, quadriculado `#C6D6BC`, verso da dobra `#8FB07F`,
-  tinta `#1D2B4A`, grafite `#5C6675`, lápis vermelho `#B92F45` (só erro e borracha).
-- Tipo: Schibsted Grotesk embutida na interface; letra manuscrita do Excalidraw só no desenho.
-- Alinhado à esquerda, sem cartões. Única divisória: entre lembretes e desenho.
-- Movimento: só o desdobrar, cerca de 180 ms. Com movimento reduzido, aparece direto.
+- A única cor é a nota de lembretes, verde `#D9EBCF`. O badge é a miniatura dela, com o contador.
+- Neutros: folha `#FDFDFD`, grade `#F0F0F1`, tinta `#1D1D1F`. Ativo e foco `#2563EB`. Erro `#B42318`.
+- Tipo: Geist embutida na interface; manuscrita do Excalidraw só no desenho.
+- Folha de 960 x 600, cantos de 18 px, com margem transparente para a sombra (janela de 1000 x 640).
+- Movimento: a folha cresce a partir do badge em 180 ms. Com movimento reduzido, aparece direto.
 - Foco de teclado visível; contraste mínimo 4.5:1 em texto.
 
 ## Partes

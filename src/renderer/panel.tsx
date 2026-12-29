@@ -90,21 +90,25 @@ function Panel() {
       {notes && (
         <div className="columns">
           <Reminders list={notes.reminders} onChange={onReminders} onDraft={setDraft} inputRef={input} />
-          <Board initial={notes.scene} onChange={onScene} onActivity={setDrawing}>
-            <button
-              type="button"
-              className="tool tool-pin"
-              aria-label="Manter aberto"
-              title="Manter aberto"
-              aria-pressed={pinned}
-              onClick={() => setPinned(!pinned)}
-            >
-              <PinIcon />
-            </button>
-          </Board>
+          <Board
+            initial={notes.scene}
+            onChange={onScene}
+            onActivity={setDrawing}
+            pin={
+              <button
+                type="button"
+                className="tool tool-pin"
+                aria-label="Manter aberto"
+                title="Manter aberto"
+                aria-pressed={pinned}
+                onClick={() => setPinned(!pinned)}
+              >
+                <PinIcon />
+              </button>
+            }
+          />
         </div>
       )}
-      <div className="corner" aria-hidden="true" />
     </main>
   )
 }

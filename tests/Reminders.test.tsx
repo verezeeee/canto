@@ -55,3 +55,10 @@ test('vazio orienta e não oferece limpar', () => {
   expect(screen.getByText('Escreva um lembrete e tecle Enter.')).toBeTruthy()
   expect(screen.queryByText('Limpar feitos')).toBeNull()
 })
+test('clicar em área vazia da nota põe o cursor no campo', () => {
+  const { input } = setup([{ id: '1', text: 'x', done: false }])
+  fireEvent.click(screen.getByLabelText('x'))
+  expect(document.activeElement).not.toBe(input)
+  fireEvent.click(screen.getByRole('region', { name: 'Lembretes' }))
+  expect(document.activeElement).toBe(input)
+})

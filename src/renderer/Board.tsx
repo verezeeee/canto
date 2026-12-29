@@ -7,7 +7,9 @@ import { ICONS } from './icons'
 import { toScene, TOOLS, type ToolType } from './scene'
 
 const GRID = 20
-const INK = '#1D2B4A'
+/** O quadro começa sob a nota; a rolagem é guardada em relação à área livre ao lado dela. */
+const NOTE_WIDTH = 264
+const INK = '#1D1D1F'
 
 // Também desliga os atalhos correspondentes: abrir, salvar, limpar tudo, trocar tema.
 const UI: ExcalidrawProps['UIOptions'] = {
@@ -27,11 +29,12 @@ type Props = {
   initial: Scene
   onChange(scene: Scene): void
   onActivity(a: Pick<Activity, 'dragging' | 'editing'>): void
-  children?: ReactNode
+  pin: ReactNode
 }
 
 function initialData(scene: Scene): ExcalidrawProps['initialData'] {
-  const { scrollX, scrollY, zoom } = scene.appState
+  const { scrollY, zoom } = scene.appState
+  const scrollX = scene.appState.scrollX + NOTE_WIDTH / zoom
   const data = restore(
     {
       elements: scene.elements as never,
@@ -50,11 +53,11 @@ function initialData(scene: Scene): ExcalidrawProps['initialData'] {
   return { ...data, scrollToContent: false }
 }
 
-function BoardView({ initial, onChange, onActivity, children }: Props) {
+function BoardView({ initial, onChange, onActivity, pin }: Props) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
   const [data] = useState(() => initialData(initial))
   const [tool, setTool] = useState<string>('selection')
-  const [view, setView] = useState(initial.appState)
+  const [view, setView] = useState(() => ({ ...initial.appState, scrollX: initial.appState.scrollX + NOTE_WIDTH / initial.appState.zoom }))
   const [dragging, setDragging] = useState(false)
   const [editing, setEditing] = useState(false)
   const seen = useRef<string | null>(null)
@@ -81,7 +84,7 @@ function BoardView({ initial, onChange, onActivity, children }: Props) {
     const first = seen.current === null
     seen.current = version
     setView({ scrollX, scrollY, zoom: zoom.value })
-    if (!first) onChange(toScene(elements, state, files))
+    if (!first) onChange(toScene(elements, { ...state, scrollX: scrollX - NOTE_WIDTH / zoom.value }, files))
   }
 
   // Esc primeiro larga ferramenta, seleção ou texto; só depois fecha o painel.
@@ -130,8 +133,8 @@ function BoardView({ initial, onChange, onActivity, children }: Props) {
             {ICONS[t.type]}
           </button>
         ))}
-        {children}
       </div>
+      {pin}
       <div
         className="canvas"
         style={grid}
