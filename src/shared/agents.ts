@@ -20,7 +20,11 @@ export type Status = { state: AgentState; asking?: { tool?: string; toolId?: str
 export type Request =
   | { type: 'add'; id: string; text: string; agent: string }
   | { type: 'complete'; id: string; agent: string }
+  | { type: 'note'; id: string; text: string; agent: string }
   | { type: 'state'; event: Hook; agent: string; tool?: string; toolId?: string }
+
+/** Pedidos que mudam as notas; quem aplica é a página. */
+export type NotesRequest = Exclude<Request, { type: 'state' }>
 
 const MAX_TEXT = 2000
 
@@ -83,14 +87,14 @@ export function parseRequest(body: string): Request | null {
   }
   if (typeof r.id !== 'string' || !r.id || r.id.length > 64) return null
   if (r.type === 'complete') return { type: 'complete', id: r.id, agent }
-  if (r.type === 'add' && typeof r.text === 'string' && r.text.trim() && r.text.length <= MAX_TEXT) {
-    return { type: 'add', id: r.id, text: r.text, agent }
+  if ((r.type === 'add' || r.type === 'note') && typeof r.text === 'string' && r.text.trim() && r.text.length <= MAX_TEXT) {
+    return { type: r.type, id: r.id, text: r.text, agent }
   }
   return null
 }
 
 /** Aplicar duas vezes o mesmo pedido dá o mesmo resultado. */
-export function applyRequest(notes: Notes, r: Exclude<Request, { type: 'state' }>): Notes {
+export function applyRequest(notes: Notes, r: Exclude<NotesRequest, { type: 'note' }>): Notes {
   const found = notes.reminders.find(x => x.id === r.id)
   if (r.type === 'complete') {
     return found && !found.done ? { ...notes, reminders: toggle(notes.reminders, r.id) } : notes

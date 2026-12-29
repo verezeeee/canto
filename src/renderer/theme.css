@@ -20,6 +20,7 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; background: transparent; overflow: hidden; }
+body, #root { overflow: clip; }
 button, input { font: inherit; letter-spacing: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
 
@@ -48,7 +49,7 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; }
   inset: 24px 16px 16px 24px;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: clip; /* hidden ainda rola: o editor de uma nota perto da borda empurraria a folha */
   background: var(--sheet);
   border-radius: 18px;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.09), 0 4px 18px rgb(0 0 0 / 0.16);
@@ -182,6 +183,7 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; }
 }
 .agent header strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .agent-folder { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.agent-notes { flex: none; margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: #fdf0b0; color: #5c4a00; font-size: 0.9em; }
 .agent-actions { display: flex; margin-left: auto; }
 .agent-actions button {
   display: grid;
@@ -254,3 +256,57 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .sheet { transition: none; }
 }
+
+/* Nota adesiva: desenhada sobre o retângulo do Excalidraw */
+.sticky {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: linear-gradient(#f4eb9f calc(10px * var(--z, 1)), #fff7b8 0);
+  border-radius: calc(2px * var(--z, 1));
+  box-shadow: 0 0 0 1px rgb(90 74 0 / 0.07), 0 2px 8px rgb(0 0 0 / 0.09);
+  color: #3b3300;
+}
+.sticky-text {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  padding: calc(24px * var(--z, 1)) calc(18px * var(--z, 1)) calc(18px * var(--z, 1));
+  border: 0;
+  outline: 0;
+  resize: none;
+  overflow: hidden;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: calc(14px * var(--z, 1));
+  line-height: 1.5;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+textarea.sticky-text { pointer-events: auto; user-select: text; }
+.sticky small { padding: 0 calc(18px * var(--z, 1)) calc(12px * var(--z, 1)); color: #75680f; font-size: calc(12px * var(--z, 1)); }
+.sticky small:empty { display: none; }
+.sticky-ruler { visibility: hidden; left: 0; top: 0; height: auto; --z: 1; }
+
+/* Corda entre nota e agente */
+.cords { position: absolute; inset: 0 0 0 -264px; z-index: 3; width: calc(100% + 264px); height: 100%; pointer-events: none; }
+.cord { --cord: #b4b4b9; --knot: #8e8e93; }
+.cord.is-active { --cord: var(--active); --knot: var(--active); }
+.cord-line { fill: none; stroke: var(--cord); stroke-width: 3.5; stroke-dasharray: 13 9; stroke-linecap: round; }
+.cord.is-active .cord-line { animation: cord-flow 700ms linear infinite; }
+.cord .cord-hit { stroke: transparent; stroke-width: 18; stroke-dasharray: none; pointer-events: stroke; animation: none; }
+.cord circle { fill: var(--knot); }
+.cord-cut { opacity: 0; pointer-events: auto; cursor: pointer; outline: 0; transition: opacity 100ms; }
+.cord:hover .cord-cut, .cord-cut:focus-visible { opacity: 1; }
+.cord-cut circle { fill: #fff; stroke: rgb(0 0 0 / 0.14); }
+.cord-cut path { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; }
+.cord-cut:focus-visible circle { stroke: var(--active); stroke-width: 2; }
+@keyframes cord-flow { to { stroke-dashoffset: -22; } }
+@media (prefers-reduced-motion: reduce) { .cord.is-active .cord-line { animation: none; } }
+.cord-handle { position: absolute; z-index: 4; width: 26px; height: 26px; margin: -13px 0 0 -277px; padding: 0; border: 0; border-radius: 50%; background: radial-gradient(circle, var(--active) 5.5px, #fff 6px 8px, transparent 8.5px); cursor: grab; touch-action: none; }
+.cord-handle:active { cursor: grabbing; }
+.agent.is-target { outline: 2px dashed var(--active); outline-offset: 3px; }

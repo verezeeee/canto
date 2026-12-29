@@ -58,3 +58,81 @@ export function fitFont(grid: Grid, width: number, height: number, cell: Cell): 
   while (size > 4 && grid.rows * Math.ceil(size * cell.height) > height) size -= 0.25
   return size
 }
+
+/** Nota adesiva: retângulo do Excalidraw com o conteúdo em `customData`; quem desenha é `StickyCard`. */
+export type Sticky = Rect & { id: string; text: string; links: string[]; by?: string }
+
+/** `links`: ids dos agentes ligados por corda. Mesma leitura de `stickies` em notas_mcp.py. */
+export function stickiesOf(elements: readonly Box[]): Sticky[] {
+  return elements
+    .filter(e => !e.isDeleted && e.customData?.sticky === true)
+    .map(({ id, x, y, width, height, customData: c }) => ({
+      id, x, y, width, height,
+      text: typeof c?.text === 'string' ? c.text : '',
+      links: Array.isArray(c?.links) ? c.links.filter(l => typeof l === 'string') : [],
+      ...(typeof c?.by === 'string' && { by: c.by })
+    }))
+}
+
+export type Point = { x: number; y: number }
+export type Rect = Point & { width: number; height: number }
+const STEP = 20
+/** Espaço para a seta aparecer entre as peças. */
+const MARGIN = 40
+
+/** Lugar mais perto de `at` que não encosta em nada; dentro de `view`, se couber. */
+export function freeSpot(taken: readonly Rect[], size: { width: number; height: number }, at: Point, view?: Rect): Point {
+  const free = (p: Point) =>
+    taken.every(t => p.x + size.width + MARGIN <= t.x || p.x >= t.x + t.width + MARGIN || p.y + size.height + MARGIN <= t.y || p.y >= t.y + t.height + MARGIN)
+  const inside = (p: Point) =>
+    !view || (p.x >= view.x && p.y >= view.y && p.x + size.width <= view.x + view.width && p.y + size.height <= view.y + view.height)
+  let fallback: Point | null = null
+  for (let ring = 0; ring <= 100; ring++) {
+    let best: Point | null = null
+    for (let i = -ring; i <= ring; i++) {
+      for (let j = -ring; j <= ring; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue
+        const p = { x: at.x + i * STEP, y: at.y + j * STEP }
+        if (!free(p)) continue
+        if (inside(p) && (!best || Math.hypot(i, j) * STEP < Math.hypot(best.x - at.x, best.y - at.y))) best = p
+        fallback ??= p
+      }
+    }
+    if (best) return best
+  }
+  return fallback ?? at
+}
+
+/** Pontas da corda: o par mais próximo entre os meios dos lados das duas peças. */
+export function cordEnds(a: Rect, b: Rect): [Point, Point] {
+  const sides = ({ x, y, width: w, height: h }: Rect): Point[] => [
+    { x: x + w, y: y + h / 2 }, { x, y: y + h / 2 }, { x: x + w / 2, y: y + h }, { x: x + w / 2, y }
+  ]
+  let best: [Point, Point] | null = null
+  let least = Infinity
+  for (const p of sides(a)) {
+    for (const q of sides(b)) {
+      const d = Math.hypot(p.x - q.x, p.y - q.y)
+      if (d < least) [least, best] = [d, [p, q]]
+    }
+  }
+  return best!
+}
+
+export const contains = (r: Rect, p: Point, margin = 0): boolean =>
+  p.x >= r.x - margin && p.x <= r.x + r.width + margin && p.y >= r.y - margin && p.y <= r.y + r.height + margin
+
+/** Rolagem e zoom em que tudo cabe na área livre da tela, sem aproximar. Nulo: só caberia abaixo do mínimo. */
+export function fitView(boxes: readonly Rect[], area: Rect, zoom: number, least: number): { zoom: number; scrollX: number; scrollY: number } | null {
+  const left = Math.min(...boxes.map(b => b.x))
+  const top = Math.min(...boxes.map(b => b.y))
+  const width = Math.max(...boxes.map(b => b.x + b.width)) - left
+  const height = Math.max(...boxes.map(b => b.y + b.height)) - top
+  const z = Math.min(zoom, area.width / width, area.height / height)
+  if (z < least) return null
+  return {
+    zoom: z,
+    scrollX: (area.x + area.width / 2) / z - left - width / 2,
+    scrollY: (area.y + area.height / 2) / z - top - height / 2
+  }
+}

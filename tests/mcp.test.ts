@@ -42,14 +42,14 @@ const tool = async (name: string, args = {}) =>
   (await call({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }))[0].result
 const requests = async () => Promise.all((await readdir(join(dir, 'pedidos'))).sort().map(f => readFile(join(dir, 'pedidos', f), 'utf8')))
 
-test('apresenta as quatro ferramentas e não responde a avisos', async () => {
+test('apresenta as ferramentas e não responde a avisos', async () => {
   const [init, list, unknown] = await call(
     { jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
     { jsonrpc: '2.0', method: 'notifications/initialized' },
     { jsonrpc: '2.0', id: 1, method: 'tools/list' },
     { jsonrpc: '2.0', id: 2, method: 'x/y' })
   expect(init.result.protocolVersion).toBe('2025-06-18')
-  expect(list.result.tools.map((t: any) => t.name)).toEqual(['lembretes', 'adicionar_lembrete', 'concluir_lembrete', 'fluxo'])
+  expect(list.result.tools.map((t: any) => t.name)).toEqual(['lembretes', 'adicionar_lembrete', 'concluir_lembrete', 'fluxo', 'notas', 'criar_nota'])
   expect(unknown.error.code).toBe(-32601)
 })
 test('lembretes', async () => {
@@ -86,4 +86,55 @@ test('entrada estranha vira erro, não lembrete nem queda', async () => {
     expect((await tool('adicionar_lembrete', args as never)).isError, JSON.stringify(args).slice(0, 30)).toBe(true)
   }
   expect(await requests()).toEqual([])
+})
+
+const sticky = (id: string, extra = {}) => box(id, 'rectangle', { customData: { sticky: true, ...extra } })
+async function withNotes(change: (elements: any[]) => any[] = e => e) {
+  const file = join(dir, 'notas.json')
+  const n = JSON.parse(await readFile(file, 'utf8'))
+  n.scene.elements = change([...n.scene.elements, sticky('n1', { text: 'Prazo:\nsexta', links: ['agente-01'] }), sticky('n2', { text: 'ideia', by: 'solto', links: ['agente-02'] })])
+  await writeFile(file, JSON.stringify(n))
+}
+const hook = (event: string) =>
+  execFileSync('sh', ['resources/wsl/estado.sh', event], { input: '{}', env: { ...process.env, CANTO_DIR: dir, CANTO_AGENT: 'agente-01' } }).toString()
+const context = () => {
+  const out = hook('UserPromptSubmit')
+  return out && JSON.parse(out).hookSpecificOutput.additionalContext
+}
+test('notas lista todas e diz quais estão ligadas ao agente', async () => {
+  expect((await tool('notas')).content[0].text).toBe('Nenhuma nota no quadro.')
+  await withNotes()
+  expect((await tool('notas')).content[0].text).toBe('[ligada a você]\nPrazo:\nsexta\n\n[escrita pelo agente solto]\nideia')
+})
+test('fluxo separa notas de caixas', async () => {
+  await withNotes()
+  const out = (await tool('fluxo')).content[0].text
+  expect(out).toContain('Notas:\n- Prazo: sexta (ligada a: frete)\n- ideia (ligada a: solto)')
+  expect(out).not.toContain('Prazo: sexta (retângulo)')
+})
+test('mensagem leva as notas ligadas só quando mudam, e de novo após recomeçar', async () => {
+  await mkdir(join(dir, 'agentes'))
+  await writeFile(join(dir, 'agentes', 'notas_mcp.py'), await readFile('resources/wsl/notas_mcp.py'))
+  expect(context()).toBe('')
+  await withNotes()
+  expect(context()).toContain('Prazo:\nsexta')
+  expect(context()).toBe('')
+  expect(hook('SessionStart')).toBe('')
+  expect(context()).not.toContain('ideia')
+  await withNotes(e => e.filter(x => x.id !== 'n1'))
+  expect(context()).toContain('Nenhuma nota')
+  expect(context()).toBe('')
+})
+test('contexto grande é cortado e aponta a ferramenta', async () => {
+  await mkdir(join(dir, 'agentes'))
+  await writeFile(join(dir, 'agentes', 'notas_mcp.py'), await readFile('resources/wsl/notas_mcp.py'))
+  await withNotes(e => e.map(x => (x.id === 'n1' ? sticky('n1', { text: 'a'.repeat(20000), links: ['agente-01'] }) : x)))
+  const c = context()
+  expect(c.length).toBeLessThan(9000)
+  expect(c).toContain('ferramenta notas')
+})
+test('criar_nota gera pedido com as quebras de linha', async () => {
+  await tool('criar_nota', { texto: ' a\nb ' })
+  expect(parseRequest((await requests())[0])).toMatchObject({ type: 'note', text: 'a\nb', agent: 'agente-01' })
+  expect((await tool('criar_nota', { texto: ' \n' })).isError).toBe(true)
 })

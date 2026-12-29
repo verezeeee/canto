@@ -1,6 +1,6 @@
 // Conferência do app real, com perfil temporário e posição do mouse simulada. Uso: npm run smoke
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron } from 'playwright-core'
@@ -467,6 +467,95 @@ check('claude: estados, ferramenta liberada e badge', async () => {
   await state('Pronto')
   await endAgent('claudinho')
 })
+const elements = () => (existsSync(join(profile, 'notas.json')) ? saved().scene.elements.filter(e => !e.isDeleted) : [])
+/** Com o mouse fora, o painel fecha quando ninguém está escrevendo. */
+const mouseInside = async () => {
+  const { panelAt: b } = await c.win()
+  await c.mouse(b.x + 500, b.y + 300)
+}
+const newNote = async text => {
+  await c.panel.getByRole('button', { name: 'Nota', exact: true }).click()
+  await until('editor da nota', () => c.panel.getByLabel('Texto da nota').isVisible())
+  await c.panel.keyboard.type(text)
+  await c.panel.keyboard.press('Escape')
+  assert.equal(Math.round((await c.panel.locator('.toolbar').boundingBox()).y), 36, 'folha não rola')
+  const saw = () => elements().find(e => e.customData?.text === text)
+  await until('nota gravada', async () => !!saw())
+  return saw().id
+}
+const center = async locator => {
+  const b = await locator.boundingBox()
+  return [b.x + b.width / 2, b.y + b.height / 2]
+}
+const sticky = text => c.panel.getByRole('article', { name: 'Nota' }).filter({ hasText: text })
+check('adesiva: nasce em edição, grava, não se sobrepõe', async () => {
+  await c.shortcut()
+  await wait(400)
+  await mouseInside()
+  const a = await newNote('Primeira nota, com um texto que quebra em mais de uma linha')
+  const b = await newNote('Segunda')
+  const [x, y] = [a, b].map(id => elements().find(e => e.id === id))
+  assert.ok(x.customData.sticky && y.customData.sticky)
+  assert.ok(x.x + x.width <= y.x || y.x + y.width <= x.x || x.y + x.height <= y.y || y.y + y.height <= x.y, 'separadas')
+  assert.equal(await c.panel.getByRole('button', { name: 'Ligar a um agente' }).count(), 0, 'sem agente, sem bolinha')
+  // Texto longo faz a nota crescer; duplo clique reabre.
+  const [cx, cy] = await center(sticky('Segunda'))
+  await c.panel.mouse.dblclick(cx, cy)
+  await until('reabre', () => c.panel.getByLabel('Texto da nota').isVisible())
+  await c.panel.keyboard.type(' linha'.repeat(60))
+  await c.panel.keyboard.press('Escape')
+  await until('cresce', async () => elements().find(e => e.id === b).height > 200)
+  await shot('notas')
+  await c.panel.keyboard.press('Delete')
+  await until('apaga', async () => !elements().some(e => e.id === b))
+})
+check('notas: Claude recebe a nota ligada e cria outra', async () => {
+  const state = s => until(`estado ${s}`, () => agent().getByRole('img', { name: s, exact: true }).isVisible(), 40000)
+  await createAgent('claudinho', process.env.CLAUDE_DIR, 'claude')
+  await until('claude aberto', async () => (await terminalText()).includes('Claude Code'), 30000)
+  await mouseInside()
+  const id = await newNote('Codinome da entrega: jabuti')
+  const mouse = c.panel.mouse
+  const pullCord = async drop => {
+    await mouse.move(...(await center(sticky('jabuti'))))
+    await mouse.move(...(await center(c.panel.getByRole('button', { name: 'Ligar a um agente' }))))
+    await mouse.down()
+    await mouse.move(...drop, { steps: 10 })
+  }
+  assert.ok((await agent().boundingBox()).y >= 80, 'terminal não vai para baixo da barra')
+  await pullCord([330, 560])
+  await mouse.up()
+  assert.equal(await c.panel.locator('.cord').count(), 0, 'soltar no vazio não liga')
+  await pullCord(await center(agent()))
+  await shot('corda-puxada')
+  assert.equal(await c.panel.locator('.agent.is-target').count(), 1)
+  await mouse.up()
+  await until('marca no terminal', () => agent().getByText('1 nota', { exact: true }).isVisible())
+  await wait(900)
+  await shot('nota-ligada')
+  await c.panel.locator('.agent-body').click()
+  await wait(700)
+  await run('Sem usar ferramentas: qual o codinome da entrega? Responda so a palavra em maiusculas.')
+  await until('resposta com a nota', async () => (await terminalText()).includes('JABUTI'), 40000)
+  await state('Terminou')
+  await run('Crie uma nota no quadro do Canto com o texto: pronto para revisar')
+  await state('Trabalhando')
+  await shot('corda-ativa')
+  await until('nota do agente', async () => elements().some(e => e.customData?.text?.toLowerCase().includes('pronto para revisar')), 40000)
+  await state('Terminou')
+  await until('duas ligadas', () => agent().getByText('2 notas', { exact: true }).isVisible())
+  await shot('nota-do-agente')
+  // Cortar só a corda da nota do usuário.
+  const cut = c.panel.getByRole('button', { name: 'Desligar de claudinho' }).first()
+  await cut.hover()
+  await shot('corda-corte')
+  await cut.click()
+  await until('uma ligada', () => agent().getByText('1 nota', { exact: true }).isVisible())
+  await until('corte gravado', async () => elements().find(e => e.id === id).customData.links.length === 0)
+  await endAgent('claudinho')
+  await until('cordas somem', async () => elements().every(e => !e.customData?.links?.length))
+  assert.equal(elements().length, 2, 'notas ficam')
+})
 check('nega: escolher No volta para Pronto', async () => {
   const state = s => until(`estado ${s}`, () => agent().getByRole('img', { name: s, exact: true }).isVisible(), 40000)
   await createAgent('claudinho', process.env.CLAUDE_DIR, 'claude')
@@ -517,7 +606,7 @@ let failed = 0
 try {
   c = await launch()
   const part = process.env.PART || 'base' // base | agente | seis | claude
-  for (const [name, fn] of checks.filter(([n]) => (/^(agente|seis|sai|claude|nega):/.exec(n)?.[1] ?? 'base') === part)) {
+  for (const [name, fn] of checks.filter(([n]) => (/^(agente|adesiva|notas|seis|sai|claude|nega):/.exec(n)?.[1] ?? 'base') === part)) {
     try {
       await fn()
       console.log('ok    ', name)

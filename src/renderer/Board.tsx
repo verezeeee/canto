@@ -1,19 +1,28 @@
 import { CaptureUpdateAction, convertToExcalidrawElements, Excalidraw, getSceneVersion, restore } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import type { ExcalidrawImperativeAPI, ExcalidrawProps } from '@excalidraw/excalidraw/types'
-import { memo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
-import type { Agent, AgentKind } from '../shared/agents'
+import { memo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type MutableRefObject } from 'react'
+import type { Agent, AgentKind, NotesRequest } from '../shared/agents'
 import type { Activity, Scene } from '../shared/types'
 import { AgentCard, agentGrid, DEFAULT_SIZE } from './AgentCard'
 import { AgentMenu } from './AgentMenu'
-import { AgentIcon, ICONS } from './icons'
-import { agentFrames, toScene, TOOLS, type Frame, type ToolType } from './scene'
+import { Cord } from './Cord'
+import { AgentIcon, ICONS, StickyIcon } from './icons'
+import { agentFrames, contains, cordEnds, fitView, freeSpot, stickiesOf, toScene, TOOLS, type Frame, type Point, type Rect, type Sticky, type ToolType } from './scene'
+import { StickyCard, stickyHeight } from './StickyCard'
 import { dropTerminal, getTerminal } from './terminals'
 
 const GRID = 20
 /** O quadro começa sob a nota; a rolagem é guardada em relação à área livre ao lado dela. */
 const NOTE_WIDTH = 264
 const INK = '#1D1D1F'
+const STICKY = { width: 220, height: 160 }
+/** Altura da barra de ferramentas: nota nova não nasce embaixo dela. */
+const TOOLBAR_HEIGHT = 64
+/** Abaixo disso o terminal vira só um cartão. */
+const LEAST_ZOOM = 0.6
+const HOVER_MARGIN = 14
+const CLICK_SLOP = 4
 
 // Também desliga os atalhos correspondentes: abrir, salvar, limpar tudo, trocar tema.
 const UI: ExcalidrawProps['UIOptions'] = {
@@ -29,6 +38,36 @@ const UI: ExcalidrawProps['UIOptions'] = {
   }
 }
 
+const focusCanvas = () => document.querySelector<HTMLElement>('.excalidraw-container')?.focus({ preventScroll: true })
+
+type Elements = ReturnType<typeof convertToExcalidrawElements>
+type Pull = Point & { noteId: string; start: Point; moved: boolean }
+/** Falso: o quadro ainda não está pronto. */
+export type AddNote = (r: Extract<NotesRequest, { type: 'note' }>) => boolean
+
+function stickyElement(id: string, box: Rect, data: Pick<Sticky, 'text' | 'links' | 'by'>): Elements[number] {
+  return convertToExcalidrawElements(
+    [
+      {
+        type: 'rectangle',
+        id,
+        ...box,
+        strokeColor: 'transparent',
+        backgroundColor: '#fff7b8', // a peça por cima é quem aparece; a cor faz o clique valer no meio
+        fillStyle: 'solid',
+        strokeWidth: 1,
+        roughness: 0,
+        customData: { sticky: true, ...data }
+      }
+    ],
+    { regenerateIds: false }
+  )[0]
+}
+
+/** Cópia que o Excalidraw reconhece como versão mais nova. */
+const revised = (e: Elements[number], change: object) =>
+  ({ ...e, ...change, version: e.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) }) as Elements[number]
+
 type Props = {
   initial: Scene
   agents: Agent[]
@@ -38,6 +77,8 @@ type Props = {
   pin: ReactNode
   /** Agente ampliado sobre a folha: é ele que recebe o teclado ao abrir. */
   onBig(agentId: string | null): void
+  /** O quadro põe aqui como criar a nota pedida por um agente. */
+  addNote: MutableRefObject<AddNote | null>
 }
 
 function initialData(scene: Scene): ExcalidrawProps['initialData'] {
@@ -61,7 +102,7 @@ function initialData(scene: Scene): ExcalidrawProps['initialData'] {
   return { ...data, scrollToContent: false }
 }
 
-function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig }: Props) {
+function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig, addNote }: Props) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
   const [data] = useState(() => initialData(initial))
   const [tool, setTool] = useState<string>('selection')
@@ -70,6 +111,12 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
   const [editing, setEditing] = useState(false)
   const seen = useRef<string | null>(null)
   const [frames, setFrames] = useState<Frame[]>(() => agentFrames(initial.elements as never, new Set(agents.map(a => a.id))))
+  const [stickies, setStickies] = useState<Sticky[]>(() => stickiesOf(initial.elements as never))
+  const [selected, setSelected] = useState<string | null>(null)
+  const [hovered, setHovered] = useState<string | null>(null)
+  const [writing, setWriting] = useState<string | null>(null)
+  const [pull, setPull] = useState<Pull | null>(null)
+  const isWriting = stickies.some(s => s.id === writing) // apagar a nota aberta não pode prender o painel
   const [inTerminal, setInTerminal] = useState(false)
   const [big, setBig] = useState<string | null>(null)
   useEffect(() => onBig(big), [big, onBig])
@@ -77,7 +124,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
   const known = useRef(new Set<string>())
   known.current = new Set(agents.map(a => a.id))
 
-  useEffect(() => onActivity({ dragging, editing: editing || inTerminal || menu }), [dragging, editing, inTerminal, menu, onActivity])
+  useEffect(() => onActivity({ dragging, editing: editing || inTerminal || menu || isWriting }), [dragging, editing, inTerminal, menu, isWriting, onActivity])
 
   useEffect(() => {
     const down = () => setDragging(true)
@@ -93,6 +140,115 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
   const refreshFrames = (elements: readonly unknown[]) => {
     const next = agentFrames(elements as never, known.current)
     setFrames(old => (JSON.stringify(old) === JSON.stringify(next) ? old : next))
+    const notes = stickiesOf(elements as never)
+    setStickies(old => (JSON.stringify(old) === JSON.stringify(notes) ? old : notes))
+  }
+
+  const emit = (elements: readonly unknown[], state: { scrollX: number; scrollY: number; zoom: { value: number } }, files: object) =>
+    onChange(toScene(elements as never, { ...state, scrollX: state.scrollX - NOTE_WIDTH / state.zoom.value }, files as never))
+
+  /** Área livre em pixels da tela: sem a coluna dos lembretes e a barra. */
+  const freeArea = (): Rect => {
+    const s = api!.getAppState()
+    const [left, top, edge] = [NOTE_WIDTH + 36, TOOLBAR_HEIGHT, 16]
+    return { x: left, y: top, width: s.width - left - edge, height: s.height - top - edge }
+  }
+  /** A mesma área, em coordenadas do quadro. */
+  const visible = (): Rect => {
+    const { scrollX, scrollY, zoom } = api!.getAppState()
+    const { x, y, width, height } = freeArea()
+    return { x: x / zoom.value - scrollX, y: y / zoom.value - scrollY, width: width / zoom.value, height: height / zoom.value }
+  }
+  const taken = (): Rect[] => api!.getSceneElements().filter(e => e.type !== 'arrow' && e.type !== 'line')
+
+  const change = (id: string, edit: (e: Elements[number]) => object): Elements =>
+    (api!.getSceneElementsIncludingDeleted() as Elements).map(e => (e.id === id ? revised(e, edit(e)) : e))
+
+  const apply = (elements: Elements, captureUpdate: (typeof CaptureUpdateAction)[keyof typeof CaptureUpdateAction]) => {
+    api!.updateScene({ elements: elements as never, captureUpdate })
+    refreshFrames(elements)
+  }
+
+  const setText = (note: Sticky, text: string) =>
+    apply(
+      change(note.id, e => ({
+        customData: { ...e.customData, text },
+        height: Math.max(e.height, stickyHeight(text, e.width, note.by))
+      })),
+      CaptureUpdateAction.EVENTUALLY
+    )
+
+  const setLink = (noteId: string, agentId: string, on: boolean) =>
+    apply(
+      change(noteId, e => {
+        const others = ((e.customData?.links ?? []) as string[]).filter(l => l !== agentId)
+        return { customData: { ...e.customData, links: on ? [...others, agentId] : others } }
+      }),
+      CaptureUpdateAction.IMMEDIATELY
+    )
+
+  /** Nota nova do usuário: aparece na área visível, já pronta para escrever. */
+  const createSticky = () => {
+    if (!api) return
+    const view = visible()
+    const at = { x: view.x + (view.width - STICKY.width) / 2, y: view.y + (view.height - STICKY.height) / 2 }
+    const spot = freeSpot(taken(), STICKY, at, view)
+    const id = crypto.randomUUID()
+    const added = stickyElement(id, { ...spot, ...STICKY }, { text: '', links: [] })
+    const box = { ...spot, ...STICKY }
+    const { zoom } = api.getAppState()
+    const fits = contains(view, box) && contains(view, { x: box.x + box.width, y: box.y + box.height })
+    const near = taken().filter(t => t.x < view.x + view.width && t.x + t.width > view.x && t.y < view.y + view.height && t.y + t.height > view.y)
+    const moved = fits ? null : (fitView([...near, box], freeArea(), zoom.value, LEAST_ZOOM) ?? fitView([box], freeArea(), zoom.value, 0))
+    api.updateScene({
+      elements: [...api.getSceneElementsIncludingDeleted(), added],
+      appState: {
+        selectedElementIds: { [id]: true },
+        ...(moved && { scrollX: moved.scrollX, scrollY: moved.scrollY, zoom: { value: moved.zoom } })
+      } as never,
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY
+    })
+    api.setActiveTool({ type: 'selection' })
+    setWriting(id)
+  }
+
+  addNote.current = ({ id, text, agent }) => {
+    if (!api) return false
+    const all = api.getSceneElementsIncludingDeleted()
+    if (all.some(e => e.id === id)) return true // pedido repetido
+    const frame = agentFrames(all as never, known.current).find(f => f.agentId === agent)
+    const by = agents.find(a => a.id === agent)?.name ?? 'agente'
+    const view = visible()
+    const at = frame ? { x: frame.x, y: frame.y + frame.height + 60 } : { x: view.x, y: view.y }
+    const size = { width: STICKY.width, height: Math.max(STICKY.height, stickyHeight(text, STICKY.width, by)) }
+    const spot = freeSpot(taken(), size, at, view)
+    const elements = [...all, stickyElement(id, { ...spot, ...size }, { text, by, links: [agent] })] as Elements
+    apply(elements, CaptureUpdateAction.NEVER)
+    // Grava já: com o painel fechado, o aviso de mudança do quadro pode demorar.
+    emit(elements, api.getAppState(), api.getFiles())
+    return true
+  }
+
+  /** Agentes que podem receber a corda: terminal comum não tem o que fazer com a nota. */
+  const targets = frames.filter(f => agents.find(a => a.id === f.agentId)?.kind === 'claude')
+  const distance = ([a, b]: [Point, Point]) => Math.hypot(a.x - b.x, a.y - b.y)
+  const nearest = (note: Sticky) =>
+    targets.filter(f => !note.links.includes(f.agentId)).sort((a, b) => distance(cordEnds(note, a)) - distance(cordEnds(note, b)))[0]
+  const over = pull && targets.find(f => contains(f, pull))
+
+  const toBoard = (e: { clientX: number; clientY: number }): Point => {
+    const area = document.querySelector('.canvas')!.getBoundingClientRect()
+    return { x: (e.clientX - area.left) / view.zoom - view.scrollX, y: (e.clientY - area.top) / view.zoom - view.scrollY }
+  }
+  const stickyAt = (p: Point, margin = 0) => stickies.findLast(s => contains(s, p, margin))
+
+  const release = () => {
+    const note = pull && stickies.find(s => s.id === pull.noteId)
+    // Clique sem puxar liga ao agente mais perto.
+    const target = note && (pull.moved ? over : nearest(note))
+    if (target) setLink(note.id, target.agentId, true)
+    setPull(null)
+    focusCanvas() // no botão, Esc fecharia o painel em vez de soltar a nota
   }
 
   /** Põe a peça no centro da área livre, ao lado da nota. */
@@ -145,8 +301,12 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
     setInTerminal(false)
     onAgents(list => list.filter(a => a.id !== frame.agentId))
     known.current.delete(frame.agentId)
-    const elements = api!.getSceneElements().filter(e => e.id !== frame.elementId)
-    api!.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER })
+    const elements = (api!.getSceneElementsIncludingDeleted() as Elements).map(e => {
+      if (e.id === frame.elementId) return revised(e, { isDeleted: true })
+      const links = e.customData?.links as string[] | undefined
+      return links?.includes(frame.agentId) ? revised(e, { customData: { ...e.customData, links: links.filter(l => l !== frame.agentId) } }) : e
+    })
+    api!.updateScene({ elements: elements as never, captureUpdate: CaptureUpdateAction.NEVER })
     refreshFrames(elements)
     dropTerminal(frame.agentId)
     return null
@@ -155,6 +315,8 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
   const handleChange: ExcalidrawProps['onChange'] = (elements, state, files) => {
     setTool(state.activeTool.type)
     setEditing(state.editingTextElement !== null)
+    const picked = elements.filter(e => state.selectedElementIds[e.id] && !e.isDeleted)
+    setSelected(picked.length === 1 ? picked[0].id : null)
     const { scrollX, scrollY, zoom } = state
     const version = [getSceneVersion(elements), scrollX, scrollY, zoom.value].join()
     if (version === seen.current) return
@@ -162,7 +324,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
     const first = seen.current === null
     seen.current = version
     setView({ scrollX, scrollY, zoom: zoom.value })
-    if (!first) onChange(toScene(elements, { ...state, scrollX: scrollX - NOTE_WIDTH / zoom.value }, files))
+    if (!first) emit(elements, state, files)
   }
 
   // Esc primeiro larga ferramenta, seleção ou texto; só depois fecha o painel.
@@ -177,12 +339,19 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
   const onKeyDownCapture = (e: KeyboardEvent) => {
     onEscape(e)
     // Enter numa peça de agente vai para o terminal, em vez de criar texto dentro do retângulo.
-    const selected = api?.getAppState().selectedElementIds ?? {}
+    const selected: Record<string, boolean> = api?.getAppState().selectedElementIds ?? {}
     const frame = e.key === 'Enter' && frames.find(f => selected[f.elementId])
     if (frame) {
       e.preventDefault()
       e.stopPropagation()
       getTerminal(frame.agentId).focus()
+      return
+    }
+    const note = e.key === 'Enter' && stickies.find(s => selected[s.id])
+    if (note) {
+      e.preventDefault()
+      e.stopPropagation()
+      setWriting(note.id)
       return
     }
     const typing = e.target instanceof HTMLTextAreaElement
@@ -195,10 +364,21 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
 
   const pick = (type: ToolType) => {
     api?.setActiveTool({ type })
-    document.querySelector<HTMLElement>('.excalidraw-container')?.focus()
+    focusCanvas()
   }
 
   const away = agents.filter(a => !frames.some(f => f.agentId === a.id))
+
+  const onScreen = (r: Rect): Rect => ({
+    x: (r.x + view.scrollX) * view.zoom,
+    y: (r.y + view.scrollY) * view.zoom,
+    width: r.width * view.zoom,
+    height: r.height * view.zoom
+  })
+  const handleNote = !isWriting && stickies.find(s => s.id === (pull?.noteId ?? hovered ?? selected))
+  const handleTarget = handleNote && (nearest(handleNote) ?? null)
+  const handle = handleNote && handleTarget && onScreen({ ...cordEnds(handleNote, handleTarget)[0], width: 0, height: 0 })
+  const pulled = pull?.moved && stickies.find(s => s.id === pull.noteId)
 
   const step = GRID * view.zoom
   const grid: CSSProperties = {
@@ -222,6 +402,9 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
             {ICONS[t.type]}
           </button>
         ))}
+        <button type="button" className="tool" aria-label="Nota" title="Nota" onClick={createSticky}>
+          <StickyIcon />
+        </button>
         <button
           type="button"
           className="tool"
@@ -247,6 +430,20 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
         />
       )}
       <div className={big ? 'agents has-big' : 'agents'}>
+        {stickies.map(note => (
+          <StickyCard
+            key={note.id}
+            note={note}
+            box={onScreen(note)}
+            zoom={view.zoom}
+            editing={writing === note.id}
+            onText={text => setText(note, text)}
+            onDone={byKey => {
+              setWriting(null)
+              if (byKey) focusCanvas()
+            }}
+          />
+        ))}
         {frames.map(f => {
           const agent = agents.find(a => a.id === f.agentId)
           if (!agent) return null
@@ -254,6 +451,8 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
             <AgentCard
               key={agent.id}
               agent={agent}
+              notes={stickies.filter(s => s.links.includes(agent.id)).length}
+              target={over?.agentId === agent.id}
               box={{
                 left: (f.x + view.scrollX) * view.zoom,
                 top: (f.y + view.scrollY) * view.zoom,
@@ -270,16 +469,70 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
           )
         })}
       </div>
+      <svg className="cords" aria-label="Ligações">
+        <g transform={`scale(${view.zoom}) translate(${view.scrollX} ${view.scrollY})`}>
+          {stickies.flatMap(note =>
+            frames
+              .filter(f => note.links.includes(f.agentId))
+              .map(f => {
+                const [from, to] = cordEnds(note, f)
+                const agent = agents.find(a => a.id === f.agentId)
+                return (
+                  <Cord
+                    key={note.id + f.agentId}
+                    from={from}
+                    to={to}
+                    active={agent?.state === 'working'}
+                    label={`Desligar de ${agent?.name}`}
+                    onCut={() => {
+                      setLink(note.id, f.agentId, false)
+                      focusCanvas()
+                    }}
+                  />
+                )
+              })
+          )}
+          {pulled && <Cord from={cordEnds(pulled, { ...pull!, width: 0, height: 0 })[0]} to={pull!} active />}
+        </g>
+      </svg>
+      {handle && (
+        <button
+          type="button"
+          className="cord-handle"
+          aria-label="Ligar a um agente"
+          title="Puxe até um agente para ligar"
+          style={{ left: handle.x, top: handle.y }}
+          onPointerDown={e => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            const p = toBoard(e)
+            setPull({ noteId: handleNote.id, ...p, start: p, moved: false })
+          }}
+          onPointerMove={e => {
+            if (!pull) return
+            const p = toBoard(e)
+            setPull({ ...pull, ...p, moved: pull.moved || Math.hypot(p.x - pull.start.x, p.y - pull.start.y) * view.zoom > CLICK_SLOP })
+          }}
+          onPointerUp={release}
+          onPointerCancel={() => setPull(null)}
+          onKeyDown={e => {
+            if (e.key !== 'Enter' && e.key !== ' ') return
+            e.preventDefault()
+            setLink(handleNote.id, handleTarget!.agentId, true)
+            focusCanvas()
+          }}
+        />
+      )}
       {pin}
       <div
         className="canvas"
         style={grid}
+        onPointerMove={e => !e.buttons && setHovered(stickyAt(toBoard(e), HOVER_MARGIN / view.zoom)?.id ?? null)}
         onKeyDownCapture={onKeyDownCapture}
         onDoubleClickCapture={e => {
-          const area = e.currentTarget.getBoundingClientRect()
-          const x = (e.clientX - area.left) / view.zoom - view.scrollX
-          const y = (e.clientY - area.top) / view.zoom - view.scrollY
-          if (frames.some(f => x >= f.x && x <= f.x + f.width && y >= f.y && y <= f.y + f.height)) e.stopPropagation()
+          const p = toBoard(e)
+          const note = stickyAt(p)
+          if (note || frames.some(f => contains(f, p))) e.stopPropagation()
+          if (note) setWriting(note.id)
         }}
         onContextMenuCapture={e => {
           e.preventDefault()

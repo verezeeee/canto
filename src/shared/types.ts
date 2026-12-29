@@ -1,4 +1,4 @@
-import type { Agent, AgentState, Request } from './agents'
+import type { Agent, AgentState, NotesRequest } from './agents'
 
 /** `by`: nome do agente que criou. */
 export type Reminder = { id: string; text: string; done: boolean; by?: string }
@@ -38,7 +38,7 @@ export type AgentsApi = {
   onData(cb: (id: string, data: string) => void): void
   onState(cb: (id: string, state: AgentState) => void): void
   onDetached(cb: (id: string) => void): void
-  onRequest(cb: (r: Exclude<Request, { type: 'state' }>) => Promise<boolean>): void
+  onRequest(cb: (r: NotesRequest) => Promise<boolean>): void
 }
 
 export type CantoApi = {

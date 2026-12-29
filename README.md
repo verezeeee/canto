@@ -18,6 +18,13 @@ com lembretes e um quadro de desenho.
 - Fechar o painel, sair do Canto ou apagar a peça não encerra ninguém. Só o `x`, com confirmação.
 - As sessões ficam em `tmux -L canto`. Para abrir uma no terminal comum: `tmux -L canto attach`.
 
+## Notas adesivas
+
+- Botão de nota na barra. `Esc` termina de escrever; duplo clique ou `Enter` reabre.
+- Puxe a bolinha da nota até um agente para ligar. `×` no meio da corda desliga.
+- O Claude recebe as notas ligadas na sua próxima mensagem, e de novo só se mudarem.
+- Ele também cria notas, que nascem ligadas a ele. Agente aberto antes da 0.4.0 precisa ser reaberto para isso.
+
 ## Onde ficam as notas
 
 `%APPDATA%\canto\notas.json`, com uma cópia por dia em `copias`, por 7 dias. O Canto não envia nada;
@@ -32,7 +39,7 @@ O código fica no WSL; o app roda numa cópia em `C:\Users\m.morais\canto-build`
     npm run typecheck
     scripts/win.sh start     # abre o app no Windows
     scripts/win.sh smoke     # confere o app real, com perfil temporário
-    PART=agente WSLENV=PART scripts/win.sh smoke   # também: seis, claude (com CLAUDE_DIR)
+    PART=agente WSLENV=PART scripts/win.sh smoke   # também: adesiva, seis, sai, e com CLAUDE_DIR: notas, claude, nega
     scripts/win.sh dist      # gera o instalador em dist
 
 ## Antes de distribuir

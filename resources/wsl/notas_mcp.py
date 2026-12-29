@@ -1,4 +1,5 @@
 """Servidor MCP do Canto: dá ao agente acesso às notas. Fala só por entrada e saída padrão."""
+import hashlib
 import json
 import os
 import sys
@@ -13,6 +14,7 @@ STATES = {
     "done": "terminou", "ended": "encerrado",
 }
 CLOSED_AFTER = 1.5
+MAX_CONTEXT = 8000
 
 
 def tool(name, description, properties=None):
@@ -24,7 +26,10 @@ TOOLS = [
     tool("lembretes", "Lista os lembretes do usuário no Canto, com id e estado."),
     tool("adicionar_lembrete", "Cria um lembrete curto no Canto.", {"texto": {"type": "string"}}),
     tool("concluir_lembrete", "Marca um lembrete do Canto como feito.", {"id": {"type": "string"}}),
-    tool("fluxo", "Descreve em texto o fluxo desenhado no Canto: caixas, ligações, textos e agentes."),
+    tool("fluxo", "Descreve em texto o fluxo desenhado no Canto: caixas, notas, ligações, textos e agentes."),
+    tool("notas", "Lista as notas adesivas do quadro do Canto e diz quais o usuário ligou a você."),
+    tool("criar_nota", "Cria uma nota adesiva no quadro do Canto, ligada a você. Use para registrar algo que o "
+         "usuário deva ver no quadro: decisão, resumo, pendência. Curta, em texto simples.", {"texto": {"type": "string"}}),
 ]
 
 
@@ -62,18 +67,68 @@ def send(request, done):
     return "Pedido guardado. O Canto está fechado ou ocupado; ele aplica assim que puder."
 
 
+def text_arg(args, what):
+    text = args.get("texto")
+    text = text.strip() if isinstance(text, str) else ""
+    if not text:
+        raise ToolError(f"{what} precisa de texto.")
+    if len(text.encode("utf-16-le")) > 4000:  # o Canto conta em UTF-16
+        raise ToolError("Texto longo demais: máximo de 2000 caracteres.")
+    return text
+
+
+def scene(data):
+    """Elementos vivos, texto de dentro de cada peça e peças de cada agente."""
+    elements = [e for e in data.get("scene", {}).get("elements", []) if not e.get("isDeleted")]
+    ids = {e["id"] for e in elements}
+    inner = {
+        # `text` traz as quebras de linha do desenho; `originalText`, o que foi escrito.
+        e["containerId"]: e.get("originalText") or e.get("text", "")
+        for e in elements if e["type"] == "text" and e.get("containerId") in ids
+    }
+    return elements, inner
+
+
+def custom(e, key):
+    return (e.get("customData") or {}).get(key)
+
+
+def ends(arrow):
+    return [(arrow.get(k) or {}).get("elementId") for k in ("startBinding", "endBinding")]
+
+
+def stickies():
+    """[(texto, autor, ligada a mim)] das notas com texto."""
+    return [
+        (sticky_text(e), custom(e, "by"), AGENT in (custom(e, "links") or []))
+        for e in scene(notes())[0] if custom(e, "sticky") and sticky_text(e)
+    ]
+
+
+def sticky_text(e):
+    return str(custom(e, "text") or "").strip()
+
+
+def show(text, by, linked):
+    tags = (["ligada a você"] if linked else []) + ([f"escrita pelo agente {by}"] if by else [])
+    return (f"[{', '.join(tags)}]\n" if tags else "") + text
+
+
+def list_notes(_):
+    return "\n\n".join(show(*n) for n in stickies()) or "Nenhuma nota no quadro."
+
+
+def create_note(args):
+    return send({"type": "note", "id": str(uuid.uuid4()), "text": text_arg(args, "A nota")}, "Nota criada.")
+
+
 def reminders(_):
     lines = [f"[{'x' if r['done'] else ' '}] {r['id']}: {r['text']}" for r in notes().get("reminders", [])]
     return "\n".join(lines) or "Nenhum lembrete."
 
 
 def add_reminder(args):
-    text = args.get("texto")
-    text = one_line(text) if isinstance(text, str) else ""
-    if not text:
-        raise ToolError("O lembrete precisa de texto.")
-    if len(text.encode("utf-16-le")) > 4000:  # o Canto conta em UTF-16
-        raise ToolError("Lembrete longo demais: máximo de 2000 caracteres.")
+    text = one_line(text_arg(args, "O lembrete"))
     return send({"type": "add", "id": str(uuid.uuid4()), "text": text}, "Lembrete adicionado.")
 
 
@@ -86,21 +141,23 @@ def complete_reminder(args):
 
 def flow(_):
     data = notes()
-    elements = [e for e in data.get("scene", {}).get("elements", []) if not e.get("isDeleted")]
+    elements, raw = scene(data)
+    inner = {k: one_line(v) for k, v in raw.items()}
     ids = {e["id"] for e in elements}
     agents = data.get("agents") or []
     names = {a["id"]: a["name"] for a in agents}
-    inner = {}
-    for e in elements:
-        if e["type"] == "text" and e.get("containerId") in ids:
-            inner[e["containerId"]] = one_line(e.get("text", ""))
 
-    labels, frames, boxes = {}, {}, []
+    labels, frames, boxes, stuck = {}, {}, [], []
     for e in elements:
-        agent = (e.get("customData") or {}).get("agentId")
+        agent = custom(e, "agentId")
         if agent in names:
             frames.setdefault(agent, []).append(e["id"])
             labels[e["id"]] = f"agente {names[agent]}"
+        elif custom(e, "sticky"):
+            text = one_line(sticky_text(e)) or "vazia"
+            labels[e["id"]] = f'nota "{text}"'
+            to = [names[a] for a in custom(e, "links") or [] if a in names]
+            stuck.append(f"- {text}" + (f" (ligada a: {', '.join(to)})" if to else ""))
         elif e["type"] in SHAPES:
             labels[e["id"]] = inner.get(e["id"]) or "sem texto"
             boxes.append(f"- {labels[e['id']]} ({SHAPES[e['type']]})")
@@ -111,7 +168,7 @@ def flow(_):
     for e in elements:
         if e["type"] != "arrow":
             continue
-        start, end = ((e.get(k) or {}).get("elementId") for k in ("startBinding", "endBinding"))
+        start, end = ends(e)
         note = f": {inner[e['id']]}" if inner.get(e["id"]) else ""
         links.append(f"- {labels.get(start, '(solta)')} -> {labels.get(end, '(solta)')}{note}")
         near.setdefault(start, []).append(labels.get(end))
@@ -129,13 +186,14 @@ def flow(_):
             line += f", ligado a: {', '.join(to)}" if to else ""
         people.append(line)
 
-    groups = [("Caixas", boxes), ("Ligações", links), ("Textos soltos", loose), ("Agentes", people)]
+    groups = [("Caixas", boxes), ("Notas", stuck), ("Ligações", links), ("Textos soltos", loose), ("Agentes", people)]
     return "\n\n".join("\n".join([title + ":", *lines]) for title, lines in groups if lines) or "O quadro está vazio."
 
 
 CALLS = {
     "lembretes": reminders, "adicionar_lembrete": add_reminder,
     "concluir_lembrete": complete_reminder, "fluxo": flow,
+    "notas": list_notes, "criar_nota": create_note,
 }
 
 
@@ -167,6 +225,32 @@ def handle(message):
     return None
 
 
+def context(event):
+    """Hook do Claude: na mensagem do usuário, devolve as notas ligadas se mudaram desde o último envio."""
+    mark = os.path.join(DIR, "agentes", f"contexto-{AGENT}")
+    if event == "SessionStart":  # abrir, /clear e compactar: o Claude não tem mais as notas
+        if os.path.exists(mark):
+            os.remove(mark)
+        return
+    body = "\n\n".join(show(t, by, False) for t, by, linked in stickies() if linked)
+    now = hashlib.sha256(body.encode()).hexdigest() if body else ""
+    before = ""
+    if os.path.exists(mark):
+        with open(mark, encoding="ascii") as f:
+            before = f.read()
+    if now == before:
+        return
+    if not body:
+        text = "Nenhuma nota do Canto está mais ligada a você. Desconsidere as anteriores."
+    else:
+        if len(body) > MAX_CONTEXT:
+            body = body[:MAX_CONTEXT] + "\n[cortado: use a ferramenta notas para ver tudo]"
+        text = "Notas do quadro do Canto ligadas a você pelo usuário, como estão agora (substituem as anteriores):\n\n" + body
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}))
+    with open(mark, "w", encoding="ascii") as f:
+        f.write(now)
+
+
 def main():
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
@@ -183,4 +267,7 @@ def main():
         print(json.dumps(reply, ensure_ascii=False), flush=True)
 
 
-main()
+if sys.argv[1:2] == ["contexto"]:
+    context(sys.argv[2])
+else:
+    main()

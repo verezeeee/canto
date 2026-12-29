@@ -27,6 +27,10 @@ export const agentGrid = (width: number, height: number): Grid => gridFor(width 
 
 type Props = {
   agent: Agent
+  /** Quantas notas estão ligadas a ele. */
+  notes: number
+  /** Uma corda está sendo solta sobre ele. */
+  target: boolean
   /** Posição na tela, já com zoom. */
   box: { left: number; top: number; width: number; height: number }
   zoom: number
@@ -38,7 +42,7 @@ type Props = {
   onFocus(focused: boolean): void
 }
 
-export function AgentCard({ agent, box, zoom, big, onBig, onEnd, onReopen, onFocus }: Props) {
+export function AgentCard({ agent, notes, target, box, zoom, big, onBig, onEnd, onReopen, onFocus }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLElement>(null)
   const [asking, setAsking] = useState(false)
@@ -113,11 +117,16 @@ export function AgentCard({ agent, box, zoom, big, onBig, onEnd, onReopen, onFoc
   const reopen = async () => setError(await onReopen(grid.cols, grid.rows))
 
   return (
-    <article ref={card} className={`agent${big ? ' is-big' : ''}${compact ? ' is-compact' : ''}`} style={style} aria-label={`Agente ${agent.name}`}>
+    <article ref={card} className={`agent${big ? ' is-big' : ''}${compact ? ' is-compact' : ''}${target ? ' is-target' : ''}`} style={style} aria-label={`Agente ${agent.name}`}>
       <header>
         <span className={`dot dot-${state}`} role="img" aria-label={stateLabel(agent)} title={stateLabel(agent)} />
         <strong>{agent.name}</strong>
         <span className="agent-folder">{compact ? stateLabel(agent) : agent.folder.split('/').pop()}</span>
+        {!compact && notes > 0 && (
+          <span className="agent-notes" title="O Claude recebe as notas ligadas na sua próxima mensagem">
+            {notes === 1 ? '1 nota' : `${notes} notas`}
+          </span>
+        )}
         {!compact && (
           <span className="agent-actions">
             <button type="button" aria-label={big ? 'Voltar ao quadro' : 'Ampliar agente'} title={big ? 'Voltar ao quadro' : 'Ampliar agente'} onClick={() => onBig(!big)}>

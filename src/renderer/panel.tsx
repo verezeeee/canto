@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import '@xterm/xterm/css/xterm.css'
 import { applyRequest, type Agent } from '../shared/agents'
 import type { Activity, Notes, Reminder, Scene } from '../shared/types'
-import { Board } from './Board'
+import { Board, type AddNote } from './Board'
 import { ExpandIcon, PinIcon } from './icons'
 import { Reminders } from './Reminders'
 import { createSaver } from './saver'
@@ -29,6 +29,7 @@ function Panel() {
   const bigAgent = useRef<string | null>(null)
   const onBig = useCallback((id: string | null) => void (bigAgent.current = id), [])
   const latest = useRef<Notes | null>(null)
+  const addNote = useRef<AddNote | null>(null)
   const [saver] = useState(() => createSaver(window.canto.save, setSaveWarning))
 
   const save = useCallback(
@@ -84,6 +85,7 @@ function Panel() {
     )
     window.canto.agents.onRequest(async request => {
       if (!latest.current) return false
+      if (request.type === 'note') return !!addNote.current?.(request) && saver.flush()
       const next = applyRequest(latest.current, request)
       if (next !== latest.current) {
         save({ reminders: next.reminders })
@@ -129,6 +131,7 @@ function Panel() {
             agents={notes.agents ?? NO_AGENTS}
             onAgents={changeAgents}
             onBig={onBig}
+            addNote={addNote}
             onChange={onScene}
             onActivity={setDrawing}
             pin={
