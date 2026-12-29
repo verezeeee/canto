@@ -15,3 +15,16 @@ export const emptyNotes = (): Notes => ({
   reminders: [],
   scene: { elements: [], appState: { scrollX: 0, scrollY: 0, zoom: 1 }, files: {} }
 })
+
+export type Activity = { pinned: boolean; dragging: boolean; editing: boolean }
+
+export type CantoApi = {
+  load(): Promise<LoadResult>
+  save(notes: Notes): Promise<SaveResult>
+  activity(a: Activity): void
+  requestClose(): void
+  onCount(cb: (n: number) => void): void
+  onOpen(cb: (focusInput: boolean) => void): void
+  onClosing(cb: () => void): void
+  onFlush(cb: () => Promise<void>): void
+}

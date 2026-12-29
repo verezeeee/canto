@@ -1,7 +1,10 @@
 export const OPEN_MS = 200
 export const CLOSE_MS = 400
 
-/** `since`: início da contagem em curso. `entered`: o mouse já esteve no painel. */
+/**
+ * `since`: início da contagem em curso.
+ * `entered`: aberto, o mouse já esteve no painel; fechado, o mouse ainda precisa sair do canto.
+ */
 export type HoverState = { open: boolean; since: number | null; entered: boolean }
 export type HoverInput = { now: number; overBadge: boolean; overPanel: boolean; hold: boolean }
 
@@ -9,9 +12,13 @@ export const closed: HoverState = { open: false, since: null, entered: false }
 
 export const openByShortcut = (): HoverState => ({ open: true, since: null, entered: false })
 
+/** Fechar com o mouse no canto não pode reabrir logo em seguida. */
+export const closeByUser = (): HoverState => ({ open: false, since: null, entered: true })
+
 export function step(s: HoverState, i: HoverInput): HoverState {
   if (!s.open) {
     if (!i.overBadge) return closed
+    if (s.entered) return s
     const since = s.since ?? i.now
     return i.now - since >= OPEN_MS ? { open: true, since: null, entered: true } : { ...s, since }
   }

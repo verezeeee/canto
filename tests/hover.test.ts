@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { closed, isHeld, openByShortcut, step, type HoverInput, type HoverState } from '../src/main/hover'
+import { closeByUser, closed, isHeld, openByShortcut, step, type HoverInput, type HoverState } from '../src/main/hover'
 
 const at = (now: number, o: Partial<HoverInput> = {}): HoverInput => ({
   now, overBadge: false, overPanel: false, hold: false, ...o
@@ -42,4 +42,9 @@ test('edição só segura com foco; alfinete e arrasto sempre', () => {
   expect(isHeld({ ...f, editing: true, focused: true })).toBe(true)
   expect(isHeld({ ...f, pinned: true })).toBe(true)
   expect(isHeld({ ...f, dragging: true })).toBe(true)
+})
+test('fechado pelo usuário só reabre depois de o mouse sair do canto', () => {
+  const s = run(closeByUser(), at(0, B), at(5000, B))
+  expect(s.open).toBe(false)
+  expect(run(s, at(5050), at(5100, B), at(5300, B)).open).toBe(true)
 })
