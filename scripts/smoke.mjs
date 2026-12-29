@@ -64,6 +64,11 @@ async function launch() {
 const shot = async name => {
   if (shots) await c.panel.screenshot({ path: join(shots, `${name}.png`) })
 }
+const reportMemory = async () => {
+  const memory = await c.app.evaluate(({ app }) =>
+    app.getAppMetrics().reduce((sum, m) => sum + m.memory.privateBytes, 0))
+  console.log(`memória privada: ${Math.round(memory / 1024)} MB`)
+}
 const checks = []
 const check = (name, fn) => checks.push([name, fn])
 let c
@@ -401,6 +406,54 @@ check('agente: encerrar pede confirmação e some', async () => {
   await wait(400)
 })
 
+const createAgent = async (name, folder, kind) => {
+  await c.shortcut()
+  await wait(400)
+  await c.panel.getByRole('button', { name: 'Agente', exact: true }).click()
+  await c.panel.getByLabel('Nome').fill(name)
+  if (kind === 'terminal') await c.panel.getByLabel('Só terminal').check()
+  await c.panel.getByLabel('Pasta').fill(folder)
+  await c.panel.getByRole('button', { name: 'Criar agente' }).click()
+  await until('peça', () => c.panel.getByRole('article', { name: `Agente ${name}` }).isVisible(), 20000)
+}
+const endAgent = async name => {
+  await c.panel.getByRole('button', { name: `Encerrar ${name}` }).evaluate(b => b.click())
+  await c.panel.getByRole('button', { name: 'Encerrar', exact: true }).evaluate(b => b.click())
+  await until('encerrar', async () => (await c.panel.getByRole('article', { name: `Agente ${name}` }).count()) === 0)
+}
+// Usa o Claude de verdade: só com PART=claude, numa pasta já confiável (CLAUDE_DIR).
+check('claude: estados, ferramenta liberada e badge', async () => {
+  const state = s => until(`estado ${s}`, () => agent().getByRole('img', { name: s, exact: true }).isVisible(), 40000)
+  await createAgent('claudinho', process.env.CLAUDE_DIR, 'claude')
+  await until('claude aberto', async () => (await terminalText()).includes('Claude Code'), 30000)
+  await wait(1500)
+  await run('Use a ferramenta adicionar_lembrete do canto com o texto "conferido". Depois responda so ok.')
+  await state('Trabalhando')
+  await until('lembrete', () => c.panel.locator('.reminders').getByText('por claudinho').isVisible(), 40000)
+  await state('Terminou')
+  await shot('claude')
+  await run('Use a ferramenta AskUserQuestion para me perguntar: cha ou cafe?')
+  await state('Esperando você')
+  await shot('claude-pergunta')
+  await c.panel.evaluate(() => window.canto.requestClose())
+  await wait(500)
+  assert.equal(await c.badge.locator('.dot-waiting').count(), 1)
+  if (shots) await c.badge.screenshot({ path: join(shots, 'badge-espera.png'), omitBackground: true })
+  await c.shortcut()
+  await wait(300)
+  await c.panel.locator('.agent-body').click()
+  await c.panel.keyboard.press('Escape')
+  await state('Pronto')
+  await endAgent('claudinho')
+})
+check('seis: terminais abertos juntos', async () => {
+  for (let i = 1; i <= 6; i++) await createAgent(`t${i}`, '/tmp', 'terminal')
+  await wait(2000)
+  assert.equal(await agent().count(), 6)
+  await reportMemory()
+  for (let i = 1; i <= 6; i++) await endAgent(`t${i}`)
+})
+
 const limit = setTimeout(() => {
   console.log('FALHOU tempo esgotado')
   c?.app.process().kill()
@@ -409,8 +462,8 @@ const limit = setTimeout(() => {
 let failed = 0
 try {
   c = await launch()
-  const part = process.env.PART // agente | base | vazio: tudo
-  for (const [name, fn] of checks.filter(([n]) => !part || n.startsWith('agente') === (part === 'agente'))) {
+  const part = process.env.PART || 'base' // base | agente | seis | claude
+  for (const [name, fn] of checks.filter(([n]) => (/^(agente|seis|claude):/.exec(n)?.[1] ?? 'base') === part)) {
     try {
       await fn()
       console.log('ok    ', name)
@@ -422,9 +475,7 @@ try {
       if (part === 'agente') break // cada passo depende do anterior
     }
   }
-  const memory = await c.app.evaluate(({ app }) =>
-    app.getAppMetrics().reduce((sum, m) => sum + m.memory.privateBytes, 0))
-  console.log(`memória privada: ${Math.round(memory / 1024)} MB`)
+  await reportMemory()
   if (consoleErrors.length) {
     failed++
     console.log('FALHOU console limpo\n', consoleErrors.join('\n '))

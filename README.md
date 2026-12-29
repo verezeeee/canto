@@ -10,9 +10,18 @@ com lembretes e um quadro de desenho.
 - O alfinete mantém a folha aberta.
 - Na bandeja: abrir, ocultar no compartilhamento de tela (ligado por padrão), iniciar com o Windows, sair.
 
+## Agentes
+
+- Botão de terminal na barra: nome, pasta do WSL e Claude Code ou só terminal. Precisa de `tmux` e `python3` no WSL.
+- Bolinha: azul trabalhando, âmbar esperando você, verde terminou, contorno pronto, cinza encerrado.
+- `Esc` vai para o agente; `Ctrl+Alt+N` fecha o painel. Arraste com o mouse copia; `Ctrl+V` cola.
+- Fechar o painel, sair do Canto ou apagar a peça não encerra ninguém. Só o `x`, com confirmação.
+- As sessões ficam em `tmux -L canto`. Para abrir uma no terminal comum: `tmux -L canto attach`.
+
 ## Onde ficam as notas
 
-`%APPDATA%\canto\notas.json`, com uma cópia por dia em `copias`, por 7 dias. Nada sai do computador.
+`%APPDATA%\canto\notas.json`, com uma cópia por dia em `copias`, por 7 dias. O Canto não envia nada;
+o que um agente lê das notas vai para o modelo que ele usa.
 Desinstalar não apaga as notas.
 
 ## Desenvolvimento
@@ -23,9 +32,9 @@ O código fica no WSL; o app roda numa cópia em `C:\Users\m.morais\canto-build`
     npm run typecheck
     scripts/win.sh start     # abre o app no Windows
     scripts/win.sh smoke     # confere o app real, com perfil temporário
+    PART=agente WSLENV=PART scripts/win.sh smoke   # também: seis, claude (com CLAUDE_DIR)
     scripts/win.sh dist      # gera o instalador em dist
 
 ## Antes de distribuir
 
-A política interna determina que a construção de aplicações seja gerenciada pela TI. Fale com o time de TI
-antes de instalar em outras máquinas ou compartilhar o instalador.
+O instalador não tem assinatura e o app abre um shell no WSL. A construção de aplicações é gerenciada pela TI.

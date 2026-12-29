@@ -104,7 +104,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin }: Pro
         y: s.height / 2 / s.zoom.value - s.scrollY - height / 2,
         width,
         height,
-        strokeColor: '#d4d4d8',
+        strokeColor: 'transparent', // a borda é da peça, com cantos arredondados
         backgroundColor: '#ffffff',
         fillStyle: 'solid',
         strokeWidth: 1,
