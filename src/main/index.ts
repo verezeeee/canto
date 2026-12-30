@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, protocol, sc
 import { readFileSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
+import { isCorner, type Corner } from '../shared/corner'
 import { openCount } from '../shared/reminders'
 import type { Activity, BadgeInfo, Notes } from '../shared/types'
 import { setupAgents } from './agents'
@@ -49,10 +50,10 @@ let focusOnLoad = false
 
 const configFile = () => join(app.getPath('userData'), 'config.json')
 
-type Config = { hideInCapture: boolean; expanded: boolean }
+type Config = { hideInCapture: boolean; expanded: boolean; corner: Corner }
 
 function readConfig(): Config {
-  const base: Config = { hideInCapture: true, expanded: false }
+  const base: Config = { hideInCapture: true, expanded: false, corner: 'top-left' }
   try {
     return { ...base, ...JSON.parse(readFileSync(configFile(), 'utf8')) }
   } catch {
@@ -264,6 +265,11 @@ function start(): void {
     writeConfig({ expanded: on === true })
     place()
   })
+  ipcMain.handle('corner', () => {
+    const { corner } = readConfig()
+    return isCorner(corner) ? corner : 'top-left'
+  })
+  ipcMain.on('set-corner', (_e, corner: unknown) => isCorner(corner) && writeConfig({ corner }))
   ipcMain.on('request-close', () => closePanel(closeByUser()))
 
   badge = makeWindow('badge.html', false)

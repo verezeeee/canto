@@ -61,16 +61,14 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; }
 .sheet.is-open { opacity: 1; clip-path: inset(-24px -16px -16px -24px round 18px); }
 
 .warning { margin: 0; padding: 9px 18px; color: var(--red); font-weight: 500; border-bottom: 1px solid var(--line); }
-.columns { flex: 1; min-height: 0; display: grid; grid-template-columns: 264px 1fr; }
+.columns { position: relative; flex: 1; min-height: 0; --lead: 0px; }
+.columns.notes-top-left { --lead: 132px; } /* a barra fica no meio do espaço ao lado dos lembretes */
 
 /* Lembretes: a única cor da folha */
 .reminders {
   display: flex;
   flex-direction: column;
-  align-self: start;
   z-index: 5;
-  max-height: calc(100% - 24px);
-  margin: 12px 0 0 12px;
   padding-bottom: 8px;
   border-radius: 12px;
   background: var(--note);
@@ -78,10 +76,36 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; }
   box-shadow: var(--float);
   cursor: text;
 }
+.reminders, .reminders-target { position: absolute; width: 252px; max-height: calc(100% - 24px); }
+.at-top-left { inset: 12px auto auto 12px; }
+.at-bottom-left { inset: auto auto 12px 12px; }
+.at-top-right { inset: 64px 12px auto auto; } /* abaixo de ampliar e alfinete */
+.at-bottom-right { inset: auto 12px 12px auto; }
+.reminders.at-top-right, .reminders.at-bottom-right { max-height: calc(100% - 76px); }
+.reminders.is-moving { z-index: 7; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), 0 12px 32px rgb(0 0 0 / 0.18); }
+.reminders-target { z-index: 6; height: 72px; border: 2px dashed var(--note-muted); border-radius: 12px; background: rgb(217 235 207 / 0.35); pointer-events: none; }
+.reminders-grip {
+  position: absolute;
+  top: 9px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--note-muted);
+  cursor: grab;
+  touch-action: none;
+}
+.reminders-grip:hover { background: rgb(31 58 27 / 0.08); color: var(--note-ink); }
+.reminders-grip:active { cursor: grabbing; }
 .reminders-input {
   flex: none;
   height: 46px;
-  padding: 0 16px;
+  padding: 0 40px 0 16px;
   border: 0;
   border-radius: 12px;
   background: transparent;
@@ -127,11 +151,11 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; }
 .reminders-clear:hover { background: rgb(31 58 27 / 0.08); color: var(--note-ink); }
 
 /* Desenho: o quadro ocupa tudo, os controles flutuam */
-.board { position: relative; min-width: 0; min-height: 0; }
+.board { position: absolute; inset: 0; }
 .canvas {
   position: absolute;
   isolation: isolate; /* as camadas internas do Excalidraw não sobem sobre os agentes */
-  inset: 0 0 0 -264px; /* passa por baixo da nota; ver NOTE_WIDTH em Board.tsx */
+  inset: 0;
   background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
 }
 .canvas .excalidraw :is(.layer-ui__wrapper, .FixedSideContainer, .App-bottom-bar, .mobile-misc-tools-container) {
@@ -140,7 +164,7 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; }
 .canvas .excalidraw, .canvas .excalidraw-container { background: transparent; }
 
 .toolbar, .tool-pin, .tool-expand, .tool-fit { position: absolute; top: 12px; z-index: 5; background: #fff; box-shadow: var(--float); }
-.toolbar { left: 50%; display: flex; gap: 2px; padding: 4px; border-radius: 999px; transform: translateX(-50%); }
+.toolbar { left: calc(50% + var(--lead)); display: flex; gap: 2px; padding: 4px; border-radius: 999px; transform: translateX(-50%); }
 .tool { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: none; cursor: pointer; }
 .tool:hover { background: #f3f3f4; }
 .tool[aria-pressed='true'] { background: var(--active-wash); color: var(--active); }
@@ -148,6 +172,7 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; }
 .tool-pin { right: 12px; }
 .tool-expand { right: 60px; }
 .tool-fit { inset: auto 12px 12px auto; }
+.notes-bottom-right .tool-fit { inset: auto auto 12px 12px; }
 .tool .dot { position: absolute; right: 6px; top: 6px; }
 .toolbar .tool { position: relative; }
 
@@ -160,7 +185,7 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; }
 .mini .dot { position: absolute; right: -4px; top: -4px; width: 12px; height: 12px; border: 2px solid #fff; }
 
 /* Agentes: terminal desenhado sobre o retângulo do Excalidraw */
-.agents { position: absolute; inset: 0 0 0 -264px; z-index: 2; pointer-events: none; }
+.agents { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .agents.has-big { z-index: 20; }
 .agent {
   position: absolute;
@@ -231,7 +256,7 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; }
 .agent-menu {
   position: absolute;
   top: 60px;
-  left: 50%;
+  left: calc(50% + var(--lead));
   z-index: 6;
   width: 300px;
   padding: 16px;
@@ -296,7 +321,7 @@ textarea.sticky-text { overflow-y: auto; pointer-events: auto; user-select: text
 .sticky-ruler { visibility: hidden; left: 0; top: 0; height: auto; --z: 1; }
 
 /* Corda entre nota e agente */
-.cords { position: absolute; inset: 0 0 0 -264px; z-index: 3; width: calc(100% + 264px); height: 100%; pointer-events: none; }
+.cords { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; pointer-events: none; }
 .cord { --cord: #b4b4b9; --knot: #8e8e93; }
 .cord.is-active { --cord: var(--active); --knot: var(--active); }
 .cord-line { fill: none; stroke: var(--cord); stroke-width: 3.5; stroke-dasharray: 13 9; stroke-linecap: round; }
@@ -310,6 +335,6 @@ textarea.sticky-text { overflow-y: auto; pointer-events: auto; user-select: text
 .cord-cut:focus-visible circle { stroke: var(--active); stroke-width: 2; }
 @keyframes cord-flow { to { stroke-dashoffset: -22; } }
 @media (prefers-reduced-motion: reduce) { .cord.is-active .cord-line { animation: none; } }
-.cord-handle { position: absolute; z-index: 4; width: 26px; height: 26px; margin: -13px 0 0 -277px; padding: 0; border: 0; border-radius: 50%; background: radial-gradient(circle, var(--active) 5.5px, #fff 6px 8px, transparent 8.5px); cursor: grab; touch-action: none; }
+.cord-handle { position: absolute; z-index: 4; width: 26px; height: 26px; margin: -13px 0 0 -13px; padding: 0; border: 0; border-radius: 50%; background: radial-gradient(circle, var(--active) 5.5px, #fff 6px 8px, transparent 8.5px); cursor: grab; touch-action: none; }
 .cord-handle:active { cursor: grabbing; }
 .agent.is-target { outline: 2px dashed var(--active); outline-offset: 3px; }

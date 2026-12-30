@@ -76,6 +76,11 @@ const reportMemory = async () => {
     app.getAppMetrics().reduce((sum, m) => sum + m.memory.privateBytes, 0))
   console.log(`memória privada: ${Math.round(memory / 1024)} MB`)
 }
+/** Área do quadro ao lado dos lembretes, que têm 264 px com eles à esquerda. */
+const boardBox = async () => {
+  const b = await c.panel.locator('.board').boundingBox()
+  return { ...b, x: b.x + 264, width: b.width - 264 }
+}
 const checks = []
 const check = (name, fn) => checks.push([name, fn])
 let c
@@ -123,7 +128,7 @@ check('desenha caixas e seta que acompanha a caixa', async () => {
   await c.shortcut()
   await wait(400)
   const p = c.panel
-  const box = await p.locator('.board').boundingBox()
+  const box = await boardBox()
   const drag = async (x1, y1, x2, y2) => {
     await p.mouse.move(box.x + x1, box.y + y1)
     await p.mouse.down()
@@ -165,7 +170,7 @@ check('desenha caixas e seta que acompanha a caixa', async () => {
   assert.ok(Math.abs(arrow().y + arrow().points[0][1] - before) < 1, 'Ctrl+Z desfaz')
 })
 check('arrasto para fora não fecha; alfinete segura; soltar fecha', async () => {
-  const box = await c.panel.locator('.board').boundingBox()
+  const box = await boardBox()
   await c.overBadge()
   await wait(100)
   await c.panel.getByRole('button', { name: 'Lápis' }).click()
@@ -211,7 +216,7 @@ check('Ctrl+R não recarrega e atalhos do Excalidraw não travam o quadro', asyn
   })
   await wait(500)
   assert.equal(await c.panel.evaluate(() => window.alive), true, 'página recarregou')
-  const box = await c.panel.locator('.board').boundingBox()
+  const box = await boardBox()
   await c.panel.getByRole('button', { name: 'Selecionar' }).click()
   await c.panel.keyboard.press('Alt+r')
   await c.panel.keyboard.press('Shift+?')
@@ -573,10 +578,55 @@ check('girar: terminal continua reto', async () => {
 })
 /** A nota aparece dentro da área livre do quadro? */
 const inSight = async text => {
-  const [n, b] = [await sticky(text).boundingBox(), await c.panel.locator('.board').boundingBox()]
+  const [n, b] = [await sticky(text).boundingBox(), await boardBox()]
   return !!n && n.x < b.x + b.width && n.x + n.width > b.x && n.y < b.y + b.height && n.y + n.height > b.y
 }
-const boardMiddle = async () => c.panel.mouse.move(...(await center(c.panel.locator('.board'))))
+const boardMiddle = async () => {
+  const b = await boardBox()
+  await c.panel.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+}
+check('cantos: lembretes mudam de canto sem mexer no quadro, e o canto fica gravado', async () => {
+  await c.shortcut()
+  await wait(400)
+  await mouseInside()
+  await c.panel.keyboard.type('um lembrete')
+  await c.panel.keyboard.press('Enter')
+  await newNote('parada')
+  const p = c.panel
+  const at = l => p.locator(l).boundingBox()
+  const note = JSON.stringify(await sticky('parada').boundingBox())
+  const area = await at('.board')
+  const overlap = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  const grip = () => center(p.getByRole('button', { name: 'Mover lembretes' }))
+  const places = { 'top-right': [0.9, 0.2], 'bottom-right': [0.9, 0.8], 'bottom-left': [0.1, 0.8], 'top-left': [0.1, 0.1] }
+  for (const [name, [fx, fy]] of Object.entries(places)) {
+    await p.mouse.move(...(await grip()))
+    await p.mouse.down()
+    await p.mouse.move(area.x + area.width / 2, area.y + area.height / 2, { steps: 3 })
+    await p.mouse.move(area.x + area.width * fx, area.y + area.height * fy, { steps: 3 })
+    if (name === 'bottom-right') await shot('canto-arrastando')
+    await p.mouse.up()
+    await wait(350)
+    const card = await at('.reminders')
+    const [right, bottom] = [area.x + area.width - card.x - card.width, area.y + area.height - card.y - card.height]
+    const gaps = [name.endsWith('left') ? card.x - area.x : right, name.startsWith('bottom') ? bottom : card.y - area.y]
+    assert.deepEqual(gaps.map(Math.round), [12, name === 'top-right' ? 64 : 12], name)
+    for (const other of ['.toolbar', '.tool-pin', '.tool-expand', '.tool-fit']) assert.ok(!overlap(card, await at(other)), `${name} cobre ${other}`)
+    assert.equal(JSON.stringify(await sticky('parada').boundingBox()), note, `${name}: quadro parado`)
+    await shot(`canto-${name}`)
+  }
+  assert.equal(elements().length, 1, 'arrastar não desenha')
+  await p.getByRole('button', { name: 'Mover lembretes' }).focus()
+  await p.keyboard.press('ArrowRight')
+  await wait(300)
+  await c.quit()
+  c = await launch()
+  await c.shortcut()
+  await wait(500)
+  assert.equal(await c.panel.locator('.reminders.at-top-right').count(), 1, 'canto gravado')
+  assert.equal(JSON.stringify(await sticky('parada').boundingBox()), note, 'reabrir não desloca o quadro')
+  assert.equal(await c.panel.evaluate(() => document.activeElement?.className), 'reminders-input')
+})
 check('visao: rolar demais não perde o conteúdo', async () => {
   await c.shortcut()
   await wait(400)
@@ -730,7 +780,7 @@ let failed = 0
 try {
   c = await launch()
   const part = process.env.PART || 'base' // base | agente | seis | claude
-  for (const [name, fn] of checks.filter(([n]) => (/^(agente|adesiva|visao|girar|notas|seis|sai|claude|nega):/.exec(n)?.[1] ?? 'base') === part)) {
+  for (const [name, fn] of checks.filter(([n]) => (/^(agente|adesiva|visao|cantos|girar|notas|seis|sai|claude|nega):/.exec(n)?.[1] ?? 'base') === part)) {
     try {
       await fn()
       console.log('ok    ', name)

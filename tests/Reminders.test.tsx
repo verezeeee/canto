@@ -10,8 +10,9 @@ afterEach(cleanup)
 function setup(list: Reminder[] = []) {
   const onChange = vi.fn()
   const onDraft = vi.fn()
-  render(<Reminders list={list} onChange={onChange} onDraft={onDraft} inputRef={createRef()} />)
-  return { onChange, onDraft, input: screen.getByPlaceholderText('Novo lembrete') as HTMLInputElement }
+  const onCorner = vi.fn()
+  render(<Reminders list={list} onChange={onChange} onDraft={onDraft} inputRef={createRef()} corner="top-left" onCorner={onCorner} />)
+  return { onChange, onDraft, onCorner, input: screen.getByPlaceholderText('Novo lembrete') as HTMLInputElement }
 }
 
 test('Enter adiciona e esvazia', () => {
@@ -65,4 +66,13 @@ test('clicar em área vazia da nota põe o cursor no campo', () => {
 test('mostra qual agente criou', () => {
   setup([{ id: '1', text: 'x', done: false, by: 'frete' }])
   expect(screen.getByText('por frete')).toBeTruthy()
+})
+test('seta na alça muda de canto; outra tecla não', () => {
+  const { onCorner } = setup()
+  const grip = screen.getByRole('button', { name: 'Mover lembretes' })
+  fireEvent.keyDown(grip, { key: 'a' })
+  fireEvent.keyDown(grip, { key: 'ArrowUp' })
+  expect(onCorner).not.toHaveBeenCalled()
+  fireEvent.keyDown(grip, { key: 'ArrowRight' })
+  expect(onCorner).toHaveBeenCalledWith('top-right')
 })

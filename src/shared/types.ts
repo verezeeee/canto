@@ -1,4 +1,5 @@
 import type { Agent, AgentState, NotesRequest } from './agents'
+import type { Corner } from './corner'
 
 /** `by`: nome do agente que criou. */
 export type Reminder = { id: string; text: string; done: boolean; by?: string }
@@ -45,6 +46,8 @@ export type CantoApi = {
   agents: AgentsApi
   expanded(): Promise<boolean>
   setExpanded(on: boolean): void
+  corner(): Promise<Corner>
+  setCorner(corner: Corner): void
   load(): Promise<LoadResult>
   save(notes: Notes): Promise<SaveResult>
   activity(a: Activity): void

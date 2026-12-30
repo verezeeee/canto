@@ -13,7 +13,7 @@ import { StickyCard, stickyHeight } from './StickyCard'
 import { dropTerminal, getTerminal } from './terminals'
 
 const GRID = 20
-/** O quadro começa sob a nota; a rolagem é guardada em relação à área livre ao lado dela. */
+/** Largura dos lembretes. A rolagem é gravada em relação à área livre à direita deles, onde quer que estejam. */
 const NOTE_WIDTH = 264
 const INK = '#1D1D1F'
 const STICKY = { width: 220, height: 160 }
@@ -79,6 +79,8 @@ type Props = {
   onBig(agentId: string | null): void
   /** O quadro põe aqui como criar a nota pedida por um agente. */
   addNote: MutableRefObject<AddNote | null>
+  /** Lado do painel ocupado pelos lembretes. */
+  notesSide: 'left' | 'right'
 }
 
 function initialData(scene: Scene): ExcalidrawProps['initialData'] {
@@ -102,7 +104,7 @@ function initialData(scene: Scene): ExcalidrawProps['initialData'] {
   return { ...data, scrollToContent: false }
 }
 
-function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig, addNote }: Props) {
+function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig, addNote, notesSide }: Props) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null)
   const [data] = useState(() => initialData(initial))
   const [tool, setTool] = useState<string>('selection')
@@ -154,8 +156,8 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
   /** Área livre em pixels da tela: sem a coluna dos lembretes e a barra. */
   const freeArea = (): Rect => {
     const s = api!.getAppState()
-    const [left, top, edge] = [NOTE_WIDTH + 36, TOOLBAR_HEIGHT, 16]
-    return { x: left, y: top, width: s.width - left - edge, height: s.height - top - edge }
+    const [notes, top, edge] = [NOTE_WIDTH + 36, TOOLBAR_HEIGHT, 16]
+    return { x: notesSide === 'left' ? notes : edge, y: top, width: s.width - notes - edge, height: s.height - top - edge }
   }
   /** A mesma área, em coordenadas do quadro. */
   const visible = (): Rect => {
@@ -318,7 +320,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
     const [rect] = convertToExcalidrawElements([
       {
         type: 'rectangle',
-        x: (NOTE_WIDTH + s.width) / 2 / s.zoom.value - s.scrollX - width / 2,
+        x: (s.width + (notesSide === 'left' ? NOTE_WIDTH : -NOTE_WIDTH)) / 2 / s.zoom.value - s.scrollX - width / 2,
         y: s.height / 2 / s.zoom.value - s.scrollY - height / 2,
         width,
         height,

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@xterm/xterm/css/xterm.css'
 import { applyRequest, type Agent } from '../shared/agents'
+import type { Corner } from '../shared/corner'
 import type { Activity, Notes, Reminder, Scene } from '../shared/types'
 import { Board, type AddNote } from './Board'
 import { ExpandIcon, PinIcon } from './icons'
@@ -22,6 +23,7 @@ function Panel() {
   const [open, setOpen] = useState(false)
   const [pinned, setPinned] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [corner, setCorner] = useState<Corner>('top-left')
   const [draft, setDraft] = useState(false)
   const [drawing, setDrawing] = useState<Pick<Activity, 'dragging' | 'editing'>>({ dragging: false, editing: false })
   const input = useRef<HTMLInputElement>(null)
@@ -61,8 +63,11 @@ function Panel() {
   useEffect(focusField, [notes])
 
   useEffect(() => {
-    window.canto.load().then(
-      r => {
+    // O canto vem antes, para os lembretes não pularem de lugar ao abrir.
+    const place = window.canto.corner().catch((): Corner => 'top-left')
+    Promise.all([window.canto.load(), place]).then(
+      ([r, saved]) => {
+        setCorner(saved)
         latest.current = r.notes
         setNotes(r.notes)
         setLoadWarning(r.warning)
@@ -124,14 +129,20 @@ function Panel() {
         </p>
       )}
       {notes && (
-        <div className="columns">
-          <Reminders list={notes.reminders} onChange={onReminders} onDraft={setDraft} inputRef={input} />
+        <div className={`columns notes-${corner}`}>
+          <Reminders list={notes.reminders} onChange={onReminders} onDraft={setDraft} inputRef={input} corner={corner}
+            onCorner={next => {
+              setCorner(next)
+              window.canto.setCorner(next)
+            }}
+          />
           <Board
             initial={notes.scene}
             agents={notes.agents ?? NO_AGENTS}
             onAgents={changeAgents}
             onBig={onBig}
             addNote={addNote}
+            notesSide={corner.endsWith('left') ? 'left' : 'right'}
             onChange={onScene}
             onActivity={setDrawing}
             pin={
