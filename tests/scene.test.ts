@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { agentFrames, fitFont, freeSpot, gridFor, cordEnds, fitView, stickiesOf, toScene, TOOLS } from '../src/renderer/scene'
+import { agentFrames, fitFont, freeSpot, gridFor, cordEnds, fitView, keepInView, stickiesOf, toScene, TOOLS } from '../src/renderer/scene'
 
 const view = { scrollX: 10, scrollY: -5, zoom: { value: 1.5 } }
 
@@ -62,4 +62,24 @@ test('enquadrar: afasta o zoom só o necessário e centra na área livre', () =>
   expect((box.x + v.scrollX) * v.zoom).toBe(450)
   expect(fitView([{ ...box, height: 100 }], area, 1, 0.4)!.zoom).toBe(1)
   expect(fitView([box], area, 1, 0.6)).toBeNull()
+})
+
+test('rolagem para antes de o conteúdo sumir de vista', () => {
+  const area = { x: 300, y: 64, width: 800, height: 500 }
+  const content = { x: 0, y: 0, width: 400, height: 200 }
+  const at = (scrollX: number, scrollY: number, zoom = 1) => ({ scrollX, scrollY, zoom })
+  // Dentro do limite nada muda, inclusive com o conteúdo cortado pela borda.
+  expect(keepInView(content, area, at(500, 200), at(500, 200))).toBeNull()
+  expect(keepInView(content, area, at(-20, 200), at(0, 200))).toBeNull()
+  // Longe demais: sobram 80 px do conteúdo na área livre, dos quatro lados.
+  expect(keepInView(content, area, at(-9000, -9000), at(500, 200))).toEqual({ scrollX: -20, scrollY: -56 })
+  expect(keepInView(content, area, at(9000, 9000), at(500, 200))).toEqual({ scrollX: 1020, scrollY: 484 })
+  expect(keepInView(content, area, at(-9000, 200, 0.5), at(500, 200, 0.5))).toEqual({ scrollX: 360, scrollY: 200 })
+})
+test('quem já estava longe não é puxado, só não vai mais longe', () => {
+  const area = { x: 300, y: 64, width: 800, height: 500 }
+  const content = { x: 0, y: 0, width: 400, height: 200 }
+  const before = { scrollX: 3000, scrollY: 200, zoom: 1 }
+  expect(keepInView(content, area, { ...before, scrollX: 2900 }, before)).toBeNull()
+  expect(keepInView(content, area, { ...before, scrollX: 3100 }, before)).toEqual({ scrollX: 3000, scrollY: 200 })
 })

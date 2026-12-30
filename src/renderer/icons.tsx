@@ -25,3 +25,4 @@ export const AgentIcon = () => svg(<path d="M3 4.5h14v11H3zM6 8l2.5 2L6 12M10.5 
 export const ExpandIcon = () => svg(<path d="M12 3.5h4.5V8M8 16.5H3.5V12M16.5 3.5l-5 5M3.5 16.5l5-5" />)
 export const CloseIcon = () => svg(<path d="M5 5l10 10M15 5L5 15" />)
 export const StickyIcon = () => svg(<path d="M3.5 3.5h13v8.5l-4.5 4.5h-8.5zM16.5 12H12v4.5" />)
+export const FitIcon = () => svg(<path d="M3.5 7V3.5H7M13 3.5h3.5V7M16.5 13v3.5H13M7 16.5H3.5V13M7.5 8h5v4h-5z" />)

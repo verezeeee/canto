@@ -139,14 +139,15 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; }
 }
 .canvas .excalidraw, .canvas .excalidraw-container { background: transparent; }
 
-.toolbar, .tool-pin, .tool-expand { position: absolute; top: 12px; z-index: 5; background: #fff; box-shadow: var(--float); }
+.toolbar, .tool-pin, .tool-expand, .tool-fit { position: absolute; top: 12px; z-index: 5; background: #fff; box-shadow: var(--float); }
 .toolbar { left: 50%; display: flex; gap: 2px; padding: 4px; border-radius: 999px; transform: translateX(-50%); }
 .tool { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 999px; background: none; cursor: pointer; }
 .tool:hover { background: #f3f3f4; }
 .tool[aria-pressed='true'] { background: var(--active-wash); color: var(--active); }
-.tool-pin, .tool-expand { width: 40px; height: 40px; background: #fff; }
+.tool-pin, .tool-expand, .tool-fit { width: 40px; height: 40px; background: #fff; }
 .tool-pin { right: 12px; }
 .tool-expand { right: 60px; }
+.tool-fit { inset: auto 12px 12px auto; }
 .tool .dot { position: absolute; right: 6px; top: 6px; }
 .toolbar .tool { position: relative; }
 

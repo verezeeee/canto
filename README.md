@@ -8,6 +8,7 @@ com lembretes e um quadro de desenho.
 - Pare o mouse na nota do canto inferior direito para abrir. Tire o mouse para fechar.
 - `Ctrl+Alt+N` abre pronto para digitar um lembrete. `Esc` fecha.
 - O alfinete mantém a folha aberta.
+- Botão no canto inferior direito, ou `Shift+1`, mostra o desenho inteiro. A rolagem para antes de perdê-lo de vista.
 - Na bandeja: abrir, ocultar no compartilhamento de tela (ligado por padrão), iniciar com o Windows, sair.
 
 ## Agentes

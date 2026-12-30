@@ -1,4 +1,4 @@
-import { CaptureUpdateAction, convertToExcalidrawElements, Excalidraw, getSceneVersion, restore } from '@excalidraw/excalidraw'
+import { CaptureUpdateAction, convertToExcalidrawElements, Excalidraw, getCommonBounds, getSceneVersion, restore } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
 import type { ExcalidrawImperativeAPI, ExcalidrawProps } from '@excalidraw/excalidraw/types'
 import { memo, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type MutableRefObject } from 'react'
@@ -7,8 +7,8 @@ import type { Activity, Scene } from '../shared/types'
 import { AgentCard, agentGrid, DEFAULT_SIZE } from './AgentCard'
 import { AgentMenu } from './AgentMenu'
 import { Cord } from './Cord'
-import { AgentIcon, ICONS, StickyIcon } from './icons'
-import { agentFrames, contains, cordEnds, fitView, freeSpot, stickiesOf, toScene, TOOLS, type Frame, type Point, type Rect, type Sticky, type ToolType } from './scene'
+import { AgentIcon, FitIcon, ICONS, StickyIcon } from './icons'
+import { agentFrames, contains, cordEnds, fitView, freeSpot, keepInView, overlaps, stickiesOf, toScene, TOOLS, type Frame, type Point, type Rect, type Sticky, type ToolType } from './scene'
 import { StickyCard, stickyHeight } from './StickyCard'
 import { dropTerminal, getTerminal } from './terminals'
 
@@ -107,6 +107,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
   const [data] = useState(() => initialData(initial))
   const [tool, setTool] = useState<string>('selection')
   const [view, setView] = useState(() => ({ ...initial.appState, scrollX: initial.appState.scrollX + NOTE_WIDTH / initial.appState.zoom }))
+  const [hasContent, setHasContent] = useState(initial.elements.length > 0)
   const [dragging, setDragging] = useState(false)
   const [editing, setEditing] = useState(false)
   const seen = useRef<string | null>(null)
@@ -142,6 +143,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
   const refreshFrames = (elements: readonly unknown[]) => {
     const next = agentFrames(elements as never, known.current)
     setFrames(old => (JSON.stringify(old) === JSON.stringify(next) ? old : next))
+    setHasContent(elements.some(e => !(e as { isDeleted: boolean }).isDeleted))
     const notes = stickiesOf(elements as never)
     setStickies(old => (JSON.stringify(old) === JSON.stringify(notes) ? old : notes))
   }
@@ -160,6 +162,42 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
     const { scrollX, scrollY, zoom } = api!.getAppState()
     const { x, y, width, height } = freeArea()
     return { x: x / zoom.value - scrollX, y: y / zoom.value - scrollY, width: width / zoom.value, height: height / zoom.value }
+  }
+  /** O retângulo que envolve todo o desenho. Nulo: quadro vazio. */
+  const content = (): Rect | null => {
+    const elements = api!.getSceneElements()
+    if (!elements.length) return null
+    const [x, y, right, bottom] = getCommonBounds(elements)
+    return { x, y, width: right - x, height: bottom - y }
+  }
+  /** Enquadra o desenho inteiro, sem passar de 100%. */
+  const showAll = () => {
+    const all = api && content()
+    const fit = all && fitView([all], freeArea(), 1, 0)
+    if (fit) api.updateScene({ appState: { scrollX: fit.scrollX, scrollY: fit.scrollY, zoom: { value: fit.zoom } } as never })
+  }
+  /** Última visão aceita. Nula até o quadro ter tamanho. */
+  const settled = useRef<{ scrollX: number; scrollY: number; zoom: number } | null>(null)
+  /** Impede a rolagem de perder o desenho de vista. Verdadeiro: corrigiu, e o quadro avisará de novo. */
+  const heldInView = (state: { scrollX: number; scrollY: number; zoom: { value: number }; width: number }) => {
+    if (!api || !state.width) return false
+    const old = settled.current
+    const now = { scrollX: state.scrollX, scrollY: state.scrollY, zoom: state.zoom.value }
+    // Desenhar, mover ou apagar muda o conteúdo, não a visão: o quadro não pode andar sob o cursor.
+    if (old && old.scrollX === now.scrollX && old.scrollY === now.scrollY && old.zoom === now.zoom) return false
+    settled.current = now
+    const all = content()
+    if (!all) return false
+    if (!old) {
+      if (overlaps(all, visible())) return false
+      showAll()
+      return true
+    }
+    const fixed = keepInView(all, freeArea(), now, old)
+    if (!fixed) return false
+    settled.current = { ...now, ...fixed }
+    api.updateScene({ appState: fixed as never })
+    return true
   }
   const taken = (): Rect[] => api!.getSceneElements().filter(e => e.type !== 'arrow' && e.type !== 'line')
 
@@ -217,7 +255,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
     const box = { ...spot, ...STICKY }
     const { zoom } = api.getAppState()
     const fits = contains(view, box) && contains(view, { x: box.x + box.width, y: box.y + box.height })
-    const near = taken().filter(t => t.x < view.x + view.width && t.x + t.width > view.x && t.y < view.y + view.height && t.y + t.height > view.y)
+    const near = taken().filter(t => overlaps(t, view))
     const moved = fits ? null : (fitView([...near, box], freeArea(), zoom.value, LEAST_ZOOM) ?? fitView([box], freeArea(), zoom.value, 0))
     api.updateScene({
       elements: [...api.getSceneElementsIncludingDeleted(), added],
@@ -337,6 +375,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
     const picked = elements.filter(e => state.selectedElementIds[e.id] && !e.isDeleted)
     setSelected(picked.length === 1 ? picked[0].id : null)
     const { scrollX, scrollY, zoom } = state
+    if (heldInView(state)) return
     const version = [getSceneVersion(elements), scrollX, scrollY, zoom.value].join()
     if (version === seen.current) return
     refreshFrames(elements)
@@ -374,6 +413,13 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
       return
     }
     const typing = e.target instanceof HTMLTextAreaElement
+    // O do Excalidraw centralizaria embaixo dos lembretes.
+    if (e.code === 'Digit1' && e.shiftKey && !e.ctrlKey && !e.altKey && !typing) {
+      e.preventDefault()
+      e.stopPropagation()
+      showAll()
+      return
+    }
     const search = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f'
     if (search || (e.key === '?' && !typing)) {
       e.preventDefault()
@@ -552,6 +598,20 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
         />
       )}
       {pin}
+      {hasContent && (
+        <button
+          type="button"
+          className="tool tool-fit"
+          aria-label="Ver tudo"
+          title="Ver tudo (Shift+1)"
+          onClick={() => {
+            showAll()
+            focusCanvas()
+          }}
+        >
+          <FitIcon />
+        </button>
+      )}
       <div
         className="canvas"
         style={grid}

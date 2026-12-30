@@ -1,6 +1,6 @@
 // Conferência do app real, com perfil temporário e posição do mouse simulada. Uso: npm run smoke
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron } from 'playwright-core'
@@ -520,6 +520,57 @@ check('adesiva: nasce em edição, grava, não se sobrepõe', async () => {
   await c.panel.keyboard.press('Escape')
   assert.ok(!elements().some(e => e.type === 'text'))
 })
+/** A nota aparece dentro da área livre do quadro? */
+const inSight = async text => {
+  const [n, b] = [await sticky(text).boundingBox(), await c.panel.locator('.board').boundingBox()]
+  return !!n && n.x < b.x + b.width && n.x + n.width > b.x && n.y < b.y + b.height && n.y + n.height > b.y
+}
+const boardMiddle = async () => c.panel.mouse.move(...(await center(c.panel.locator('.board'))))
+check('visao: rolar demais não perde o conteúdo', async () => {
+  await c.shortcut()
+  await wait(400)
+  await mouseInside()
+  assert.equal(await c.panel.getByRole('button', { name: 'Ver tudo' }).count(), 0, 'quadro vazio, sem botão')
+  await newNote('perto')
+  await boardMiddle()
+  for (const [x, y] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+    for (let i = 0; i < 25; i++) await c.panel.mouse.wheel(x * 900, y * 900)
+    await wait(150)
+    assert.ok(await inSight('perto'), `some ao rolar ${x},${y}`)
+  }
+  await c.panel.keyboard.down('Control')
+  for (let i = 0; i < 30; i++) await c.panel.mouse.wheel(0, 300)
+  await c.panel.keyboard.up('Control')
+  await wait(150)
+  assert.ok(await inSight('perto'), 'some ao afastar')
+  const small = (await sticky('perto').boundingBox()).width
+  await shot('visao-longe')
+  await c.panel.getByRole('button', { name: 'Ver tudo' }).click()
+  await until('volta a 100%', async () => Math.round((await sticky('perto').boundingBox()).width) === 220)
+  assert.ok(small < 100, `tinha afastado: ${small}`)
+  await shot('visao-tudo')
+  await c.panel.keyboard.down('Control')
+  await boardMiddle()
+  for (let i = 0; i < 10; i++) await c.panel.mouse.wheel(0, 300)
+  await c.panel.keyboard.up('Control')
+  await c.panel.keyboard.press('Shift+Digit1')
+  await until('Shift+1 também', async () => Math.round((await sticky('perto').boundingBox()).width) === 220)
+})
+check('visao: abrir com a visão perdida mostra o conteúdo', async () => {
+  await until('gravou', async () => elements().length === 1)
+  await wait(700)
+  await c.quit()
+  const file = join(profile, 'notas.json')
+  const notes = saved()
+  // Valores de um caso real.
+  notes.scene.appState = { scrollX: -38846.8, scrollY: -104931.9, zoom: 0.1 }
+  writeFileSync(file, JSON.stringify(notes))
+  c = await launch()
+  await c.shortcut()
+  await until('nota à vista', () => inSight('perto'))
+  assert.equal(Math.round((await sticky('perto').boundingBox()).width), 220)
+  assert.equal(elements().length, 1)
+})
 check('notas: Claude recebe a nota ligada e cria outra', async () => {
   const state = s => until(`estado ${s}`, () => agent().getByRole('img', { name: s, exact: true }).isVisible(), 40000)
   await createAgent('claudinho', process.env.CLAUDE_DIR, 'claude')
@@ -628,7 +679,7 @@ let failed = 0
 try {
   c = await launch()
   const part = process.env.PART || 'base' // base | agente | seis | claude
-  for (const [name, fn] of checks.filter(([n]) => (/^(agente|adesiva|notas|seis|sai|claude|nega):/.exec(n)?.[1] ?? 'base') === part)) {
+  for (const [name, fn] of checks.filter(([n]) => (/^(agente|adesiva|visao|notas|seis|sai|claude|nega):/.exec(n)?.[1] ?? 'base') === part)) {
     try {
       await fn()
       console.log('ok    ', name)

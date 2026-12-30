@@ -136,3 +136,26 @@ export function fitView(boxes: readonly Rect[], area: Rect, zoom: number, least:
     scrollY: (area.y + area.height / 2) / z - top - height / 2
   }
 }
+
+export const overlaps = (a: Rect, b: Rect): boolean =>
+  a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
+
+/** Pedaço do conteúdo que a rolagem sempre deixa à vista, em pixels da tela. */
+const KEPT = 80
+type Scroll = { scrollX: number; scrollY: number }
+
+/**
+ * Rolagem corrigida para o conteúdo não sumir da área livre. Nulo: já está bom. Quem já estava além do limite (por ter
+ * apagado o que havia perto, por exemplo) não é puxado de volta, só não vai mais longe.
+ */
+export function keepInView(content: Rect, area: Rect, view: Scroll & { zoom: number }, before: Scroll): Scroll | null {
+  const limit = (start: number, size: number, from: number, length: number, now: number, old: number) => {
+    const least = (start + KEPT) / view.zoom - from - length
+    const most = (start + size - KEPT) / view.zoom - from
+    return Math.max(Math.min(least, old), Math.min(Math.max(most, old), now))
+  }
+  const scrollX = limit(area.x, area.width, content.x, content.width, view.scrollX, before.scrollX)
+  const scrollY = limit(area.y, area.height, content.y, content.height, view.scrollY, before.scrollY)
+  const same = Math.abs(scrollX - view.scrollX) * view.zoom < 0.5 && Math.abs(scrollY - view.scrollY) * view.zoom < 0.5
+  return same ? null : { scrollX, scrollY }
+}
