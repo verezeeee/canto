@@ -26,6 +26,8 @@ export function setupAgents(host: Host) {
   const statuses = new Map<string, Status>()
   const interrupts = new Map<string, ReturnType<typeof setTimeout>>()
   const lastSign = new Map<string, number>()
+  /** Abertos nesta execução do Canto. */
+  const opened = new Set<string>()
   let loadedOnce = false
   let unseen = false
   let ackId = 0
@@ -98,8 +100,10 @@ export function setupAgents(host: Host) {
   /** Sessões que acabaram com o Canto fechado, inclusive as fora do quadro. */
   async function reconcile(): Promise<void> {
     await inbox.drain()
-    const ids = agents.size ? await sessions.alive() : null
-    if (ids) for (const id of agents.keys()) if (!ids.has(id)) setStatus(id, { state: 'ended' })
+    const before = new Set(agents.keys())
+    const ids = before.size ? await sessions.alive() : null
+    // Quem foi aberto enquanto o WSL respondia não está na lista, mas está vivo.
+    if (ids) for (const id of before) if (!ids.has(id) && !opened.has(id)) setStatus(id, { state: 'ended' })
   }
 
   ipcMain.handle('agent-folders', () => sessions.folders())
@@ -113,6 +117,7 @@ export function setupAgents(host: Host) {
     const agent: Agent = { id: a.id, name, folder: checked.folder, kind: a.kind, state: 'ready' }
     agents.set(agent.id, agent)
     statuses.set(agent.id, { state: 'ready' })
+    opened.add(agent.id)
     sessions.attach(agent, size(cols, 80), size(rows, 24))
     send('agent-state', agent.id, 'ready')
     refresh()

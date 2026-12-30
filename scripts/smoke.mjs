@@ -771,6 +771,38 @@ check('seis: terminais abertos juntos', async () => {
   for (let i = 1; i <= 6; i++) await endAgent(`t${i}`)
 })
 
+check('reabrir: mostra que está abrindo, conta a falha e abre', async () => {
+  await createAgent('volta', '/tmp', 'terminal')
+  await until('prompt', async () => (await terminalText()).trim().length > 0, 15000)
+  await run('exit')
+  const button = agent().getByRole('button', { name: 'Abrir de novo' })
+  await until('acabar', () => button.isVisible(), 15000)
+  // Troca a resposta do processo principal, como um WSL demorado e depois uma falha inesperada.
+  await c.app.evaluate(({ ipcMain }) => {
+    globalThis.open = ipcMain._invokeHandlers.get('agent-open')
+    globalThis.calls = 0
+    ipcMain.removeHandler('agent-open')
+    ipcMain.handle('agent-open', async () => {
+      globalThis.calls++
+      await new Promise(r => setTimeout(r, 1500))
+      throw new Error('de propósito')
+    })
+  })
+  await button.click()
+  const opening = agent().getByRole('button', { name: 'Abrindo…' })
+  await until('dizer que está abrindo', () => opening.isDisabled(), 1200)
+  await until('contar a falha', () => agent().getByText('Não consegui abrir').isVisible(), 5000)
+  assert.equal(await c.app.evaluate(() => globalThis.calls), 1)
+  await c.app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('agent-open')
+    ipcMain._invokeHandlers.set('agent-open', globalThis.open)
+  })
+  await button.click()
+  await until('abrir', async () => (await button.count()) === 0 && (await opening.count()) === 0, 15000)
+  await until('prompt de novo', async () => (await terminalText()).trim().length > 0, 15000)
+  await endAgent('volta')
+})
+
 const limit = setTimeout(() => {
   console.log('FALHOU tempo esgotado')
   c?.kill()
@@ -780,7 +812,7 @@ let failed = 0
 try {
   c = await launch()
   const part = process.env.PART || 'base' // base | agente | seis | claude
-  for (const [name, fn] of checks.filter(([n]) => (/^(agente|adesiva|visao|cantos|girar|notas|seis|sai|claude|nega):/.exec(n)?.[1] ?? 'base') === part)) {
+  for (const [name, fn] of checks.filter(([n]) => (/^(agente|adesiva|visao|cantos|girar|notas|seis|sai|reabrir|claude|nega):/.exec(n)?.[1] ?? 'base') === part)) {
     try {
       await fn()
       console.log('ok    ', name)

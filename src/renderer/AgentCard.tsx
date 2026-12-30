@@ -48,6 +48,7 @@ export function AgentCard({ agent, notes, target, box, zoom, big, onBig, onEnd, 
   const [asking, setAsking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [unlinked, setUnlinked] = useState(false)
+  const [opening, setOpening] = useState(false)
   const [bigSize, setBigSize] = useState({ width: 0, height: 0 })
   const { id, state } = agent
   const scale = big ? 1 : zoom
@@ -114,7 +115,13 @@ export function AgentCard({ agent, notes, target, box, zoom, big, onBig, onEnd, 
   }, [id, grid.cols, grid.rows, width, height, scale])
 
   const style = (big ? {} : { ...box, '--z': zoom }) as CSSProperties
-  const reopen = async () => setError(await onReopen(grid.cols, grid.rows))
+  // Logo depois de ligar o computador, o WSL pode levar dezenas de segundos para responder.
+  const reopen = async () => {
+    setOpening(true)
+    setError(null)
+    setError(await onReopen(grid.cols, grid.rows).catch(() => 'Não consegui abrir. Tente de novo.'))
+    setOpening(false)
+  }
 
   return (
     <article ref={card} className={`agent${big ? ' is-big' : ''}${compact ? ' is-compact' : ''}${target ? ' is-target' : ''}`} style={style} aria-label={`Agente ${agent.name}`}>
@@ -162,8 +169,8 @@ export function AgentCard({ agent, notes, target, box, zoom, big, onBig, onEnd, 
       ) : (
         state === 'ended' && !compact && (
           <div className="agent-notice">
-            <p>{error ?? 'A sessão acabou.'}</p>
-            <button type="button" onClick={() => void reopen()}>Abrir de novo</button>
+            <p role="status">{opening ? 'Falando com o WSL. Pode demorar se o computador acabou de ligar.' : (error ?? 'A sessão acabou.')}</p>
+            <button type="button" disabled={opening} onClick={() => void reopen()}>{opening ? 'Abrindo…' : 'Abrir de novo'}</button>
           </div>
         )
       )}
