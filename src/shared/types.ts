@@ -48,6 +48,9 @@ export type CantoApi = {
   setExpanded(on: boolean): void
   corner(): Promise<Corner>
   setCorner(corner: Corner): void
+  /** Versão já baixada, pronta para instalar. */
+  onUpdate(cb: (version: string) => void): void
+  installUpdate(): void
   load(): Promise<LoadResult>
   save(notes: Notes): Promise<SaveResult>
   activity(a: Activity): void

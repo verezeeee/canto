@@ -23,7 +23,7 @@ lembretes rápidos e desenho de fluxos.
 ## Restrições
 
 - Windows, a partir do WSL2. Windows tem Node; .NET sem SDK; Rust não encontrado no PATH.
-- Dados só em arquivo local. Sem banco, sem nuvem, sem hospedagem externa, sem chamada de rede.
+- Dados só em arquivo local. Sem banco, sem nuvem, sem hospedagem externa. Rede só para buscar atualização nas releases do GitHub (desde a 0.6.0).
 - Política interna: construção de aplicação deve ser gerenciada pela TI. Falar com a TI,
   principalmente antes de distribuir.
 - Hipótese não verificada: o EDR pode bloquear executável sem assinatura.

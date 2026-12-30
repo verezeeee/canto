@@ -6,7 +6,7 @@ import { applyRequest, type Agent } from '../shared/agents'
 import type { Corner } from '../shared/corner'
 import type { Activity, Notes, Reminder, Scene } from '../shared/types'
 import { Board, type AddNote } from './Board'
-import { ExpandIcon, PinIcon } from './icons'
+import { CloseIcon, ExpandIcon, PinIcon } from './icons'
 import { Reminders } from './Reminders'
 import { createSaver } from './saver'
 import { getTerminal } from './terminals'
@@ -24,6 +24,8 @@ function Panel() {
   const [pinned, setPinned] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [corner, setCorner] = useState<Corner>('top-left')
+  const [update, setUpdate] = useState<string | null>(null)
+  const [installing, setInstalling] = useState(false)
   const [draft, setDraft] = useState(false)
   const [drawing, setDrawing] = useState<Pick<Activity, 'dragging' | 'editing'>>({ dragging: false, editing: false })
   const input = useRef<HTMLInputElement>(null)
@@ -84,6 +86,10 @@ function Panel() {
       void saver.flush()
     })
     window.canto.onFlush(saver.flush)
+    window.canto.onUpdate(version => {
+      setUpdate(version)
+      setInstalling(false)
+    })
     void window.canto.expanded().then(setExpanded)
     window.canto.agents.onState((id, state) =>
       changeAgents(list => (list.some(a => a.id === id && a.state !== state) ? list.map(a => (a.id === id ? { ...a, state } : a)) : list))
@@ -127,6 +133,27 @@ function Panel() {
         <p role="alert" className="warning">
           {warning}
         </p>
+      )}
+      {update && (
+        <div className="update" role="status">
+          <button
+            type="button"
+            className="update-go"
+            disabled={installing}
+            title="Fecha, instala e reabre. Notas e agentes continuam."
+            onClick={() => {
+              setInstalling(true)
+              window.canto.installUpdate()
+              // Se o Windows barrar o instalador, o Canto continua aberto e o botão volta.
+              setTimeout(() => setInstalling(false), 5000)
+            }}
+          >
+            {installing ? 'Atualizando…' : `Atualizar para ${update}`}
+          </button>
+          <button type="button" className="update-later" aria-label="Agora não" title="Agora não" onClick={() => setUpdate(null)}>
+            <CloseIcon />
+          </button>
+        </div>
       )}
       {notes && (
         <div className={`columns notes-${corner}`}>

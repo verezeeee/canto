@@ -27,6 +27,13 @@ com lembretes e um quadro de desenho.
 - O Claude recebe as notas ligadas na sua próxima mensagem, e de novo só se mudarem.
 - Ele também cria notas, que nascem ligadas a ele. Agente aberto antes da 0.4.0 precisa ser reaberto para isso.
 
+## Atualizações
+
+- Ao iniciar e a cada 6 horas, o Canto procura versão nova nas releases deste repositório e baixa em segundo plano.
+- Quando fica pronta, o painel e a bandeja mostram "Atualizar para...". Só instala com o seu clique; notas e agentes continuam.
+- Na bandeja: verificar agora, ou desligar a verificação automática.
+- É o único acesso do Canto à internet, limitado ao GitHub. O instalador baixado abre sem pedir administrador.
+
 ## Onde ficam as notas
 
 `%APPDATA%\canto\notas.json`, com uma cópia por dia em `copias`, por 7 dias. O Canto não envia nada;
@@ -43,6 +50,8 @@ O código fica no WSL; o app roda numa cópia em `C:\Users\m.morais\canto-build`
     scripts/win.sh smoke     # confere o app real, com perfil temporário
     PART=agente WSLENV=PART scripts/win.sh smoke   # também: adesiva, seis, sai, e com CLAUDE_DIR: notas, claude, nega
     scripts/win.sh dist      # gera o instalador em dist
+    scripts/update-check.sh   # confere a atualização com um app separado
+    scripts/release.sh notas.md   # publica a versão; quem tem o app instalado recebe por aqui
 
 ## Antes de distribuir
 

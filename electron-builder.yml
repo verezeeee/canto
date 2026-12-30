@@ -16,7 +16,11 @@ files:
 asarUnpack:
   - node_modules/node-pty/**
 npmRebuild: false
-publish: null
+# Gera latest.yml, que o app consulta. Quem publica é scripts/release.sh.
+publish:
+  provider: github
+  owner: verezeeee
+  repo: canto
 win:
   target: nsis
   icon: resources/icon.png

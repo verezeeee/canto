@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, protocol, screen, session, Tray } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { extname, join } from 'node:path'
+import { dirname, extname, join } from 'node:path'
 import { isCorner, type Corner } from '../shared/corner'
 import { openCount } from '../shared/reminders'
 import type { Activity, BadgeInfo, Notes } from '../shared/types'
@@ -10,6 +10,8 @@ import { badgeBounds, contains, panelBounds } from './bounds'
 import { closeByUser, closed, focusLost, isHeld, openByShortcut, step, type HoverState } from './hover'
 import { isAllowed, resolveAsset } from './protocol'
 import { createStore } from './store'
+import { hasRoom, startInstaller } from './update-rules'
+import { setupUpdates } from './updates'
 
 const POLL_MS = 50
 const FOLD_MS = 180
@@ -46,14 +48,18 @@ let hiding: ReturnType<typeof setTimeout> | undefined
 let badgeInfo: BadgeInfo = { count: 0, alert: null }
 let agents: ReturnType<typeof setupAgents> | undefined
 let quitting = false
+let updates: ReturnType<typeof setupUpdates> | undefined
+/** Instalador a abrir na saída em andamento. */
+let installer: string | null = null
+let shortcutOk = false
 let focusOnLoad = false
 
 const configFile = () => join(app.getPath('userData'), 'config.json')
 
-type Config = { hideInCapture: boolean; expanded: boolean; corner: Corner }
+type Config = { hideInCapture: boolean; expanded: boolean; corner: Corner; autoUpdate: boolean }
 
 function readConfig(): Config {
-  const base: Config = { hideInCapture: true, expanded: false, corner: 'top-left' }
+  const base: Config = { hideInCapture: true, expanded: false, corner: 'top-left', autoUpdate: true }
   try {
     return { ...base, ...JSON.parse(readFileSync(configFile(), 'utf8')) }
   } catch {
@@ -170,10 +176,38 @@ function togglePanel(): void {
   else openPanel(true)
 }
 
-function buildTray(shortcutOk: boolean): void {
+async function installUpdate(): Promise<void> {
+  const ready = updates?.ready()
+  if (!ready) return
+  const room = await Promise.all([app.getPath('exe'), app.getPath('temp')].map(p => hasRoom(dirname(p))))
+  if (room.includes(false)) {
+    dialog.showErrorBox('Canto', 'Falta espaço no disco para atualizar. Libere pelo menos 1,5 GB e tente de novo.')
+    return
+  }
+  installer = ready.file
+  app.quit()
+}
+
+async function checkNow(): Promise<void> {
+  const result = await updates!.check()
+  const text = {
+    latest: ['Você já está na versão mais recente.', `Canto ${app.getVersion()}`],
+    failed: ['Não consegui verificar atualizações.', 'Confira a internet e tente de novo.'],
+    downloading: [`Baixando a versão ${'version' in result && result.version}.`, 'O painel e a bandeja avisam quando estiver pronta.'],
+    ready: [`A versão ${'version' in result && result.version} está pronta.`, 'Instale pelo painel ou pela bandeja.']
+  }[result.kind]
+  void dialog.showMessageBox({ type: 'info', title: 'Canto', message: text[0], detail: text[1] })
+}
+
+function buildTray(): void {
   tray = new Tray(resource('tray.png'))
   tray.setToolTip('Canto')
   tray.on('click', () => openPanel(true))
+  fillTray()
+}
+
+function fillTray(): void {
+  const ready = updates?.ready()
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: shortcutOk ? 'Abrir' : 'Abrir (atalho Ctrl+Alt+N em uso)', click: () => openPanel(true) },
@@ -193,6 +227,17 @@ function buildTray(shortcutOk: boolean): void {
         enabled: app.isPackaged,
         checked: app.isPackaged && app.getLoginItemSettings().openAtLogin,
         click: item => app.setLoginItemSettings({ openAtLogin: item.checked })
+      },
+      { type: 'separator' },
+      ready
+        ? { label: `Atualizar para ${ready.version}`, click: () => void installUpdate() }
+        : { label: 'Verificar atualizações', enabled: app.isPackaged, click: () => void checkNow() },
+      {
+        label: 'Verificar automaticamente',
+        type: 'checkbox',
+        enabled: app.isPackaged,
+        checked: readConfig().autoUpdate,
+        click: item => writeConfig({ autoUpdate: item.checked })
       },
       { type: 'separator' },
       { label: 'Sair', click: () => app.quit() }
@@ -253,6 +298,8 @@ function start(): void {
     agents?.loaded(result.notes)
     // A página pode ter carregado depois de o painel abrir.
     if (state.open) panel.webContents.send('open', focusOnLoad)
+    const ready = updates?.ready()
+    if (ready) panel.webContents.send('update', ready.version)
     return result
   })
   ipcMain.handle('save', (_e, notes: Notes) => {
@@ -270,6 +317,7 @@ function start(): void {
     return isCorner(corner) ? corner : 'top-left'
   })
   ipcMain.on('set-corner', (_e, corner: unknown) => isCorner(corner) && writeConfig({ corner }))
+  ipcMain.on('install-update', () => void installUpdate())
   ipcMain.on('request-close', () => closePanel(closeByUser()))
 
   badge = makeWindow('badge.html', false)
@@ -289,7 +337,16 @@ function start(): void {
     screen.on(e as 'display-added', place)
   }
 
-  buildTray(globalShortcut.register(SHORTCUT, togglePanel))
+  shortcutOk = globalShortcut.register(SHORTCUT, togglePanel)
+  updates = setupUpdates({
+    automatic: () => readConfig().autoUpdate,
+    onReady: ({ version }) => {
+      if (quitting) return
+      panel.webContents.send('update', version)
+      fillTray()
+    }
+  })
+  buildTray()
   const poll = setInterval(tick, POLL_MS)
 
   panel.on('blur', () => (state = focusLost(state)))
@@ -303,7 +360,13 @@ function start(): void {
     void flushPanel().then(async ok => {
       await store.idle()
       leaving = false
+      const file = installer
+      installer = null
       if (!ok && !confirmLoss()) return
+      if (file && !(await startInstaller(file))) {
+        dialog.showErrorBox('Canto', 'O Windows não deixou abrir o instalador. Nada mudou, e o Canto continua aberto.')
+        return
+      }
       // Janelas serão destruídas: nada mais pode tocar nelas.
       quitting = true
       clearInterval(poll)

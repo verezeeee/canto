@@ -4,7 +4,8 @@ import { cpSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 export default defineConfig({
-  main: {},
+  // Endereço local para testar a atualização. Vazio em todo pacote de verdade.
+  main: { define: { __TEST_FEED__: JSON.stringify(process.env.CANTO_TEST_FEED ?? '') } },
   preload: {},
   renderer: {
     root: 'src/renderer',

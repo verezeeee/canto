@@ -21,6 +21,8 @@ const api: CantoApi = {
   setExpanded: on => ipcRenderer.send('set-expanded', on),
   corner: () => ipcRenderer.invoke('corner'),
   setCorner: corner => ipcRenderer.send('set-corner', corner),
+  onUpdate: cb => void ipcRenderer.on('update', (_e, version: string) => cb(version)),
+  installUpdate: () => ipcRenderer.send('install-update'),
   load: () => ipcRenderer.invoke('load'),
   save: notes => ipcRenderer.invoke('save', notes),
   activity: a => ipcRenderer.send('activity', a),
