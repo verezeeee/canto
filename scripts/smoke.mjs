@@ -777,6 +777,16 @@ check('reabrir: mostra que está abrindo, conta a falha e abre', async () => {
   await run('exit')
   const button = agent().getByRole('button', { name: 'Abrir de novo' })
   await until('acabar', () => button.isVisible(), 15000)
+  // Agente no canto inferior direito, onde fica o botão "Ver tudo".
+  const [card, view] = [await agent().boundingBox(), await c.panel.locator('.board').boundingBox()]
+  await c.panel.locator('canvas.interactive').dispatchEvent('wheel', {
+    deltaX: card.x + card.width - view.x - view.width + 14, deltaY: card.y + card.height - view.y - view.height + 14, bubbles: true, cancelable: true
+  })
+  await wait(400)
+  assert.ok(await button.evaluate(b => {
+    const r = b.getBoundingClientRect()
+    return [0.1, 0.5, 0.9].every(f => b.contains(document.elementFromPoint(r.x + r.width * f, r.y + r.height / 2)))
+  }), 'algo cobre o botão de abrir de novo')
   // Troca a resposta do processo principal, como um WSL demorado e depois uma falha inesperada.
   await c.app.evaluate(({ ipcMain }) => {
     globalThis.open = ipcMain._invokeHandlers.get('agent-open')
