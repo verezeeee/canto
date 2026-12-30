@@ -25,7 +25,16 @@ export function StickyCard({ note, box, zoom, editing, onText, onDone }: Props) 
     <article
       className="sticky"
       aria-label="Nota"
-      style={{ left: box.x, top: box.y, width: box.width, height: box.height, '--z': zoom } as CSSProperties}
+      style={
+        {
+          left: box.x,
+          top: box.y,
+          width: box.width,
+          height: box.height,
+          transform: note.angle && `rotate(${note.angle}rad)`,
+          '--z': zoom
+        } as CSSProperties
+      }
     >
       {editing ? (
         <textarea

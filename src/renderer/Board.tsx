@@ -8,7 +8,7 @@ import { AgentCard, agentGrid, DEFAULT_SIZE } from './AgentCard'
 import { AgentMenu } from './AgentMenu'
 import { Cord } from './Cord'
 import { AgentIcon, FitIcon, ICONS, StickyIcon } from './icons'
-import { agentFrames, contains, cordEnds, fitView, freeSpot, keepInView, overlaps, stickiesOf, toScene, TOOLS, type Frame, type Point, type Rect, type Sticky, type ToolType } from './scene'
+import { agentFrames, contains, cordEnds, fitView, freeSpot, growTo, keepInView, overlaps, stickiesOf, toScene, TOOLS, type Frame, type Point, type Rect, type Sticky, type ToolType } from './scene'
 import { StickyCard, stickyHeight } from './StickyCard'
 import { dropTerminal, getTerminal } from './terminals'
 
@@ -163,12 +163,14 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
     const { x, y, width, height } = freeArea()
     return { x: x / zoom.value - scrollX, y: y / zoom.value - scrollY, width: width / zoom.value, height: height / zoom.value }
   }
+  const bounds = (elements: Parameters<typeof getCommonBounds>[0]): Rect => {
+    const [x, y, right, bottom] = getCommonBounds(elements)
+    return { x, y, width: right - x, height: bottom - y }
+  }
   /** O retângulo que envolve todo o desenho. Nulo: quadro vazio. */
   const content = (): Rect | null => {
     const elements = api!.getSceneElements()
-    if (!elements.length) return null
-    const [x, y, right, bottom] = getCommonBounds(elements)
-    return { x, y, width: right - x, height: bottom - y }
+    return elements.length ? bounds(elements) : null
   }
   /** Enquadra o desenho inteiro, sem passar de 100%. */
   const showAll = () => {
@@ -199,7 +201,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
     api.updateScene({ appState: fixed as never })
     return true
   }
-  const taken = (): Rect[] => api!.getSceneElements().filter(e => e.type !== 'arrow' && e.type !== 'line')
+  const taken = (): Rect[] => api!.getSceneElements().filter(e => e.type !== 'arrow' && e.type !== 'line').map(e => bounds([e]))
 
   const change = (id: string, edit: (e: Elements[number]) => object): Elements =>
     (api!.getSceneElementsIncludingDeleted() as Elements).map(e => (e.id === id ? revised(e, edit(e)) : e))
@@ -229,7 +231,7 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
     apply(
       change(note.id, e => ({
         customData: { ...e.customData, text },
-        height: Math.max(e.height, stickyHeight(text, e.width, note.by))
+        ...growTo(e, Math.max(e.height, stickyHeight(text, e.width, note.by)))
       })),
       CaptureUpdateAction.EVENTUALLY
     )
@@ -375,6 +377,13 @@ function BoardView({ initial, agents, onAgents, onChange, onActivity, pin, onBig
     const picked = elements.filter(e => state.selectedElementIds[e.id] && !e.isDeleted)
     setSelected(picked.length === 1 ? picked[0].id : null)
     const { scrollX, scrollY, zoom } = state
+    // Terminal girado seria ilegível, e o mouse dentro dele apontaria para a letra errada.
+    const crooked = (e: (typeof elements)[number]) => !e.isDeleted && !!e.angle && !!e.customData?.agentId
+    if (api && elements.some(crooked)) {
+      const upright = elements.map(e => (crooked(e) ? revised(e as Elements[number], { angle: 0 }) : e))
+      api.updateScene({ elements: upright as never, captureUpdate: CaptureUpdateAction.NEVER })
+      return
+    }
     if (heldInView(state)) return
     const version = [getSceneVersion(elements), scrollX, scrollY, zoom.value].join()
     if (version === seen.current) return

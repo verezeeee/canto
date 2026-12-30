@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { agentFrames, fitFont, freeSpot, gridFor, cordEnds, fitView, keepInView, stickiesOf, toScene, TOOLS } from '../src/renderer/scene'
+import { agentFrames, contains, growTo, fitFont, freeSpot, gridFor, cordEnds, fitView, keepInView, stickiesOf, toScene, TOOLS } from '../src/renderer/scene'
 
 const view = { scrollX: 10, scrollY: -5, zoom: { value: 1.5 } }
 
@@ -82,4 +82,32 @@ test('quem já estava longe não é puxado, só não vai mais longe', () => {
   const before = { scrollX: 3000, scrollY: 200, zoom: 1 }
   expect(keepInView(content, area, { ...before, scrollX: 2900 }, before)).toBeNull()
   expect(keepInView(content, area, { ...before, scrollX: 3100 }, before)).toEqual({ scrollX: 3000, scrollY: 200 })
+})
+
+const quarter = Math.PI / 2
+const near = (p: { x: number; y: number }, x: number, y: number) => {
+  expect(p.x).toBeCloseTo(x)
+  expect(p.y).toBeCloseTo(y)
+}
+test('nota girada: guarda o ângulo e responde onde aparece', () => {
+  const el = { id: 'n', isDeleted: false, x: 0, y: 0, width: 200, height: 100, customData: { sticky: true, text: 'a' } }
+  expect(stickiesOf([{ ...el, angle: quarter }])[0].angle).toBe(quarter)
+  expect(stickiesOf([{ ...el, angle: 0 }])[0]).not.toHaveProperty('angle')
+  // De pé, ocupa x de 50 a 150 e y de -50 a 150.
+  const note = { x: 0, y: 0, width: 200, height: 100, angle: quarter }
+  expect(contains(note, { x: 100, y: 140 })).toBe(true)
+  expect(contains(note, { x: 10, y: 50 })).toBe(false)
+  expect(contains(note, { x: 45, y: 50 }, 10)).toBe(true)
+})
+test('nota girada: a corda sai do meio de um lado como ele aparece', () => {
+  const [from, to] = cordEnds({ x: 0, y: 0, width: 200, height: 100, angle: quarter }, { x: 100, y: 400, width: 10, height: 10 })
+  near(from, 100, 150)
+  near(to, 105, 400)
+})
+test('nota girada: crescer não a tira do lugar', () => {
+  expect(growTo({ x: 5, y: 6, width: 200, height: 100 }, 160)).toEqual({ x: 5, y: 6, height: 160 })
+  // O canto do início do texto estava em (150, -50) e continua lá.
+  const g = growTo({ x: 0, y: 0, width: 200, height: 100, angle: quarter }, 160)
+  const [cx, cy] = [g.x + 100, g.y + 80]
+  near({ x: cx + 80, y: cy - 100 }, 150, -50)
 })

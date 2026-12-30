@@ -27,7 +27,7 @@ export function toScene(elements: readonly Element[], view: View, files: Record<
 }
 
 export type Frame = { agentId: string; elementId: string; x: number; y: number; width: number; height: number }
-type Box = Omit<Frame, 'agentId' | 'elementId'> & { id: string; isDeleted: boolean; customData?: Record<string, unknown> }
+type Box = Omit<Frame, 'agentId' | 'elementId'> & { id: string; angle?: number; isDeleted: boolean; customData?: Record<string, unknown> }
 
 /** Uma peça por agente: cópia feita no Excalidraw não vira segundo terminal. */
 export function agentFrames(elements: readonly Box[], known: Set<string>): Frame[] {
@@ -60,14 +60,15 @@ export function fitFont(grid: Grid, width: number, height: number, cell: Cell): 
 }
 
 /** Nota adesiva: retângulo do Excalidraw com o conteúdo em `customData`; quem desenha é `StickyCard`. */
-export type Sticky = Rect & { id: string; text: string; links: string[]; by?: string }
+export type Sticky = Turned & { id: string; text: string; links: string[]; by?: string }
 
 /** `links`: ids dos agentes ligados por corda. Mesma leitura de `stickies` em notas_mcp.py. */
 export function stickiesOf(elements: readonly Box[]): Sticky[] {
   return elements
     .filter(e => !e.isDeleted && e.customData?.sticky === true)
-    .map(({ id, x, y, width, height, customData: c }) => ({
+    .map(({ id, x, y, width, height, angle, customData: c }) => ({
       id, x, y, width, height,
+      ...(angle && { angle }),
       text: typeof c?.text === 'string' ? c.text : '',
       links: Array.isArray(c?.links) ? c.links.filter(l => typeof l === 'string') : [],
       ...(typeof c?.by === 'string' && { by: c.by })
@@ -76,6 +77,22 @@ export function stickiesOf(elements: readonly Box[]): Sticky[] {
 
 export type Point = { x: number; y: number }
 export type Rect = Point & { width: number; height: number }
+/** Retângulo girado em torno do próprio centro, em radianos. */
+export type Turned = Rect & { angle?: number }
+
+const middle = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })
+function turn(p: Point, around: Point, angle: number): Point {
+  const [dx, dy, cos, sin] = [p.x - around.x, p.y - around.y, Math.cos(angle), Math.sin(angle)]
+  return { x: around.x + dx * cos - dy * sin, y: around.y + dx * sin + dy * cos }
+}
+
+/** Nova altura sem mover o canto onde o texto começa: o giro é em torno do centro, que desce ao crescer. */
+export function growTo(r: Turned, height: number): Point & { height: number } {
+  if (!r.angle) return { x: r.x, y: r.y, height }
+  const from = turn(r, middle(r), r.angle)
+  const to = turn(r, middle({ ...r, height }), r.angle)
+  return { x: r.x + from.x - to.x, y: r.y + from.y - to.y, height }
+}
 const STEP = 20
 /** Espaço para a seta aparecer entre as peças. */
 const MARGIN = 40
@@ -104,10 +121,12 @@ export function freeSpot(taken: readonly Rect[], size: { width: number; height: 
 }
 
 /** Pontas da corda: o par mais próximo entre os meios dos lados das duas peças. */
-export function cordEnds(a: Rect, b: Rect): [Point, Point] {
-  const sides = ({ x, y, width: w, height: h }: Rect): Point[] => [
-    { x: x + w, y: y + h / 2 }, { x, y: y + h / 2 }, { x: x + w / 2, y: y + h }, { x: x + w / 2, y }
-  ]
+export function cordEnds(a: Turned, b: Turned): [Point, Point] {
+  const sides = (r: Turned): Point[] => {
+    const { x, y, width: w, height: h, angle } = r
+    const points = [{ x: x + w, y: y + h / 2 }, { x, y: y + h / 2 }, { x: x + w / 2, y: y + h }, { x: x + w / 2, y }]
+    return angle ? points.map(p => turn(p, middle(r), angle)) : points
+  }
   let best: [Point, Point] | null = null
   let least = Infinity
   for (const p of sides(a)) {
@@ -119,8 +138,10 @@ export function cordEnds(a: Rect, b: Rect): [Point, Point] {
   return best!
 }
 
-export const contains = (r: Rect, p: Point, margin = 0): boolean =>
-  p.x >= r.x - margin && p.x <= r.x + r.width + margin && p.y >= r.y - margin && p.y <= r.y + r.height + margin
+export function contains(r: Turned, point: Point, margin = 0): boolean {
+  const p = r.angle ? turn(point, middle(r), -r.angle) : point
+  return p.x >= r.x - margin && p.x <= r.x + r.width + margin && p.y >= r.y - margin && p.y <= r.y + r.height + margin
+}
 
 /** Rolagem e zoom em que tudo cabe na área livre da tela, sem aproximar. Nulo: só caberia abaixo do mínimo. */
 export function fitView(boxes: readonly Rect[], area: Rect, zoom: number, least: number): { zoom: number; scrollX: number; scrollY: number } | null {

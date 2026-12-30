@@ -520,6 +520,54 @@ check('adesiva: nasce em edição, grava, não se sobrepõe', async () => {
   await c.panel.keyboard.press('Escape')
   assert.ok(!elements().some(e => e.type === 'text'))
 })
+/** Gira pela alça acima da peça, levando o cursor para o lado: 90 graus. */
+const turn = async box => {
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  await c.panel.mouse.move(x, box.y - 20)
+  await wait(100)
+  assert.equal(await c.panel.evaluate(() => document.querySelector('canvas.interactive').style.cursor), 'grab', 'alça de giro')
+  await c.panel.mouse.down()
+  await c.panel.mouse.move(x + 100, y - 100, { steps: 4 })
+  await c.panel.mouse.move(x + 200, y, { steps: 4 })
+  await c.panel.mouse.up()
+}
+check('girar: a nota gira com a moldura e continua editável', async () => {
+  await c.shortcut()
+  await wait(400)
+  await mouseInside()
+  const id = await newNote('girada')
+  await turn(await sticky('girada').boundingBox())
+  const note = () => elements().find(e => e.id === id)
+  await until('ângulo gravado', async () => Math.abs(note().angle - Math.PI / 2) < 0.1)
+  const b = await sticky('girada').boundingBox()
+  assert.ok(b.height > b.width, `papel de pé: ${JSON.stringify(b)}`)
+  await shot('girada')
+  // Ponta de baixo: só pertence à nota porque ela girou.
+  await c.panel.mouse.dblclick(b.x + b.width / 2, b.y + b.height - 12)
+  await until('duplo clique na ponta reabre', () => c.panel.getByLabel('Texto da nota').isVisible())
+  await c.panel.keyboard.type(' linha'.repeat(50))
+  await c.panel.keyboard.press('Escape')
+  await until('cresce', async () => note().height > 180)
+  const after = await sticky('girada').boundingBox()
+  assert.ok(Math.abs(after.x + after.width - b.x - b.width) < 3 && Math.abs(after.y - b.y) < 3, `saiu do lugar: ${JSON.stringify([b, after])}`)
+  assert.equal(elements().filter(e => e.type === 'text').length, 0)
+})
+check('girar: terminal continua reto', async () => {
+  await createAgent('reto', '/tmp', 'terminal')
+  // Afasta para a alça sair de baixo da barra de ferramentas.
+  await boardMiddle()
+  await c.panel.keyboard.down('Control')
+  for (let i = 0; i < 4; i++) await c.panel.mouse.wheel(0, 300)
+  await c.panel.keyboard.up('Control')
+  await wait(300)
+  await c.panel.mouse.click(...(await center(c.panel.locator('.agent header strong'))))
+  await wait(200)
+  await turn(await agent().boundingBox())
+  await wait(900)
+  assert.equal(elements().find(e => e.customData?.agentId).angle, 0)
+  await shot('terminal-reto')
+  await endAgent('reto')
+})
 /** A nota aparece dentro da área livre do quadro? */
 const inSight = async text => {
   const [n, b] = [await sticky(text).boundingBox(), await c.panel.locator('.board').boundingBox()]
@@ -679,7 +727,7 @@ let failed = 0
 try {
   c = await launch()
   const part = process.env.PART || 'base' // base | agente | seis | claude
-  for (const [name, fn] of checks.filter(([n]) => (/^(agente|adesiva|visao|notas|seis|sai|claude|nega):/.exec(n)?.[1] ?? 'base') === part)) {
+  for (const [name, fn] of checks.filter(([n]) => (/^(agente|adesiva|visao|girar|notas|seis|sai|claude|nega):/.exec(n)?.[1] ?? 'base') === part)) {
     try {
       await fn()
       console.log('ok    ', name)
