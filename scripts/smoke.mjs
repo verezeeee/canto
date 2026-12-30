@@ -285,7 +285,10 @@ check('sair grava o que estava pendente e reabrir mostra', async () => {
 })
 
 const terminalText = () => c.panel.locator('.agent .xterm-rows').innerText()
+/** Máquina carregada: SLOW=4 multiplica as esperas, sem afrouxar o que é conferido. */
+const SLOW = Number(process.env.SLOW ?? 1)
 const until = async (what, fn, ms = 8000) => {
+  ms *= SLOW
   for (const end = Date.now() + ms; Date.now() < end; await wait(100)) if (await fn()) return
   assert.fail(`esperei por: ${what}\n${await terminalText().catch(() => '')}`)
 }
@@ -621,9 +624,9 @@ check('visao: abrir com a visão perdida mostra o conteúdo', async () => {
 })
 check('notas: Claude recebe a nota ligada e cria outra', async () => {
   const state = s => until(`estado ${s}`, () => agent().getByRole('img', { name: s, exact: true }).isVisible(), 40000)
+  await mouseInside() // quem usa a máquina pode tirar o foco enquanto o Claude abre
   await createAgent('claudinho', process.env.CLAUDE_DIR, 'claude')
   await until('claude aberto', async () => (await terminalText()).includes('Claude Code'), 30000)
-  await mouseInside()
   const id = await newNote('Codinome da entrega: jabuti')
   const mouse = c.panel.mouse
   const pullCord = async drop => {
